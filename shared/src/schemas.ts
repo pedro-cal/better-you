@@ -117,6 +117,8 @@ export const CreateStepSchema = z.object({
   estimatedMinutes: z.number().int().positive().optional(),
   allowedWeekdays: z.array(z.string()).optional(),
   order: z.number().int().min(0).optional(),
+  rotationGroup: z.string().max(100).optional(),
+  rotationOrder: z.number().int().min(0).optional(),
 });
 
 export const PatchStepSchema = z.object({
@@ -126,6 +128,8 @@ export const PatchStepSchema = z.object({
   estimatedMinutes: z.number().int().positive().nullable().optional(),
   allowedWeekdays: z.array(z.string()).nullable().optional(),
   order: z.number().int().min(0).optional(),
+  rotationGroup: z.string().max(100).nullable().optional(),
+  rotationOrder: z.number().int().min(0).nullable().optional(),
 }).refine((d) => Object.keys(d).length > 0, { message: 'No fields to update' });
 
 export const ApiStepSchema = z.object({
@@ -137,6 +141,8 @@ export const ApiStepSchema = z.object({
   estimatedMinutes: z.number().nullable(),
   allowedWeekdays: z.array(z.string()).nullable(),
   order: z.number(),
+  rotationGroup: z.string().nullable().optional(),
+  rotationOrder: z.number().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/src/lib/apiClient";
-import type { LifeDomain, DomainStats, AllDomainStats, ApiCheckin } from "@better-you/shared";
+import type {
+  LifeDomain,
+  DomainStats,
+  AllDomainStats,
+  ApiCheckin,
+  ApiStep,
+} from "@better-you/shared";
 import type { ApiGoal } from "@better-you/shared";
 import type { Goal, GoalStatus, EngagementStatus } from "@/data/types";
 
@@ -102,6 +108,14 @@ export function useGoalCheckins(goalId: string, enabled = true) {
     queryKey: ["goals", goalId, "checkins"],
     queryFn: () =>
       apiFetch<GoalCheckinsResponse>(`/api/goals/${goalId}/checkins`).then((r) => r.data),
+    enabled: !!goalId && enabled,
+  });
+}
+
+export function useGoalSteps(goalId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["goals", goalId, "steps"],
+    queryFn: () => apiFetch<ApiStep[]>(`/api/goals/${goalId}/steps`).then((r) => r.data),
     enabled: !!goalId && enabled,
   });
 }

@@ -36,6 +36,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (d.estimatedMinutes !== undefined) updates.estimatedMinutes = d.estimatedMinutes;
     if (d.allowedWeekdays !== undefined) updates.allowedWeekdays = d.allowedWeekdays;
     if (d.order !== undefined) updates.order = d.order;
+    if (d.rotationGroup !== undefined) updates.rotationGroup = d.rotationGroup;
+    if (d.rotationOrder !== undefined) updates.rotationOrder = d.rotationOrder;
 
     const [updated] = await db
       .update(steps)

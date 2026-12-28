@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -6,17 +6,22 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
+  TextInput,
+  Alert,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { Typography, Spacing, getCardStyle } from "@/constants/DesignTokens";
+import { apiFetch } from "@/src/lib/apiClient";
 import {
   useGoalCheckins,
   computeGoalTemperature,
   formatRelativeDays,
 } from "@/src/features/goals/useGoals";
+import type { ApiStep } from "@better-you/shared";
 import type { EngagementStatus } from "@/data/types";
 
 const TEMP_COLORS: Record<EngagementStatus, string> = {
@@ -34,15 +39,61 @@ const STATUS_BADGE: Record<
   missed: { label: "Missed", color: "#BF8B7A", icon: "close-circle-outline" },
 };
 
+const WEEKDAY_HEADERS = ["S", "M", "T", "W", "T", "F", "S"];
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+function localTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function makeIsoDate(year: number, monthIndex: number, day: number): string {
+  const y = String(year);
+  const m = String(monthIndex + 1).padStart(2, "0");
+  const d = String(day).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export default function GoalCheckinsScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
   const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
 
-  const { data, isLoading, error } = useGoalCheckins(id ?? "", !!id);
+  const todayIso = useMemo(() => localTodayIso(), []);
+  const now = new Date();
+  const [viewYear, setViewYear] = useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(now.getMonth());
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const checkins = data?.checkins ?? [];
+  const { data, isLoading, error } = useGoalCheckins(id ?? "", !!id);
+  const { data: steps = [] } = useQuery({
+    queryKey: ["goals", id, "steps"],
+    queryFn: () => apiFetch<ApiStep[]>(`/api/goals/${id}/steps`).then((r) => r.data),
+    enabled: !!id,
+  });
+
+  const checkins = useMemo(() => data?.checkins ?? [], [data?.checkins]);
   const lastDate = checkins[0]?.date ?? null;
   const temp = computeGoalTemperature(lastDate);
   const tempColor = TEMP_COLORS[temp.status];
@@ -50,6 +101,87 @@ export default function GoalCheckinsScreen() {
   const doneCount = checkins.filter((c) => c.status === "done").length;
   const skippedCount = checkins.filter((c) => c.status === "skipped").length;
   const missedCount = checkins.filter((c) => c.status === "missed").length;
+
+  const statusByDate = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of checkins) {
+      const prev = map.get(c.date);
+      // Prefer showing 'done' if multiple check-ins occurred on the same day
+      if (!prev || c.status === "done") {
+        map.set(c.date, c.status);
+      }
+    }
+    return map;
+  }, [checkins]);
+
+  const calendarCells = useMemo(() => {
+    const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const cells: (number | null)[] = [];
+    for (let i = 0; i < firstDay; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+    while (cells.length % 7 !== 0) cells.push(null);
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  const activeStepId = selectedStepId ?? steps[0]?.id ?? null;
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  };
+
+  const saveBackfill = async (status: "done" | "skipped", moveStartDate: boolean) => {
+    if (!id || !selectedDate || !activeStepId) return;
+    setSubmitting(true);
+    try {
+      if (moveStartDate) {
+        await apiFetch(`/api/goals/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ startDate: selectedDate }),
+        });
+      }
+      await apiFetch("/api/checkins", {
+        method: "POST",
+        body: JSON.stringify({
+          stepId: activeStepId,
+          date: selectedDate,
+          status,
+          logText: note.trim() || undefined,
+        }),
+      });
+      setNote("");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["goals"] }),
+        qc.invalidateQueries({ queryKey: ["goals", id, "checkins"] }),
+        qc.invalidateQueries({ queryKey: ["domain-stats"] }),
+        qc.invalidateQueries({ queryKey: ["today-steps"] }),
+      ]);
+      setSelectedDate(null);
+    } catch (e) {
+      Alert.alert("Could not save", e instanceof Error ? e.message : "Request failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLogPast = (status: "done" | "skipped") => {
+    if (!selectedDate || !activeStepId) return;
+    if (data?.startDate && selectedDate < data.startDate) {
+      Alert.alert(
+        "Before start date",
+        `${selectedDate} is before this goal's start date (${data.startDate}). Move the start date earlier so it appears in this cycle?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Save anyway", onPress: () => saveBackfill(status, false) },
+          { text: "Move start date", onPress: () => saveBackfill(status, true) },
+        ],
+      );
+      return;
+    }
+    saveBackfill(status, false);
+  };
 
   return (
     <View
@@ -87,6 +219,7 @@ export default function GoalCheckinsScreen() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
+          keyboardShouldPersistTaps="handled"
         >
           {/* Summary Card */}
           <View
@@ -144,6 +277,190 @@ export default function GoalCheckinsScreen() {
               </>
             )}
           </View>
+
+          {/* Month Calendar */}
+          <View
+            style={[
+              styles.calendarCard,
+              getCardStyle("medium"),
+              { backgroundColor: colors.cardBackground, borderColor: colors.cardBorderHighlight },
+            ]}
+          >
+            <View style={styles.calHeader}>
+              <TouchableOpacity
+                onPress={() => shiftMonth(-1)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="chevron-back" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+              <Text style={[styles.calTitle, { color: colors.textPrimary }]}>
+                {MONTH_NAMES[viewMonth]} {viewYear}
+              </Text>
+              <TouchableOpacity
+                onPress={() => shiftMonth(1)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calRow}>
+              {WEEKDAY_HEADERS.map((h, i) => (
+                <Text key={i} style={[styles.calWeekday, { color: colors.textTertiary }]}>
+                  {h}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.calGrid}>
+              {calendarCells.map((day, idx) => {
+                if (day === null) {
+                  return <View key={`empty-${idx}`} style={styles.calCell} />;
+                }
+                const iso = makeIsoDate(viewYear, viewMonth, day);
+                const isFuture = iso > todayIso;
+                const isSelected = iso === selectedDate;
+                const isToday = iso === todayIso;
+                const dayStatus = statusByDate.get(iso);
+                const dotColor = dayStatus ? STATUS_BADGE[dayStatus]?.color : undefined;
+
+                return (
+                  <TouchableOpacity
+                    key={iso}
+                    style={[
+                      styles.calCell,
+                      isSelected && {
+                        backgroundColor: `${colors.primary}26`,
+                        borderColor: colors.primary,
+                        borderWidth: 1,
+                      },
+                      !isSelected &&
+                        isToday && {
+                          borderColor: colors.border,
+                          borderWidth: 1,
+                        },
+                    ]}
+                    disabled={isFuture}
+                    onPress={() => setSelectedDate(isSelected ? null : iso)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.calDayText,
+                        {
+                          color: isFuture ? colors.textTertiary : colors.textPrimary,
+                          opacity: isFuture ? 0.35 : 1,
+                        },
+                      ]}
+                    >
+                      {day}
+                    </Text>
+                    <View style={[styles.calDot, { backgroundColor: dotColor ?? "transparent" }]} />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.calHint, { color: colors.textTertiary }]}>
+              Tap any past day to log a missed check-in.
+            </Text>
+          </View>
+
+          {/* Backfill Panel */}
+          {selectedDate && steps.length > 0 && (
+            <View
+              style={[
+                styles.backfillCard,
+                getCardStyle("medium"),
+                { backgroundColor: colors.cardBackground, borderColor: colors.primary },
+              ]}
+            >
+              <View style={styles.backfillHeader}>
+                <Text style={[styles.summaryLabel, { color: colors.primary }]}>
+                  LOG FOR {selectedDate}
+                </Text>
+                <TouchableOpacity onPress={() => setSelectedDate(null)}>
+                  <Ionicons name="close" size={18} color={colors.textTertiary} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.stepChips}>
+                {steps.map((st) => {
+                  const active = st.id === activeStepId;
+                  return (
+                    <TouchableOpacity
+                      key={st.id}
+                      style={[
+                        styles.stepChip,
+                        {
+                          backgroundColor: active
+                            ? `${colors.primary}22`
+                            : colors.cardBackgroundLight,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                      onPress={() => setSelectedStepId(st.id)}
+                    >
+                      <Text
+                        style={[
+                          styles.stepChipText,
+                          { color: active ? colors.primary : colors.textSecondary },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {st.title}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <TextInput
+                style={[
+                  styles.noteInput,
+                  {
+                    backgroundColor: colors.cardBackgroundLight,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+                placeholder="Optional note"
+                placeholderTextColor={colors.textTertiary}
+                value={note}
+                onChangeText={setNote}
+              />
+
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    { backgroundColor: "#7FBF7F", opacity: submitting ? 0.6 : 1 },
+                  ]}
+                  onPress={() => handleLogPast("done")}
+                  disabled={submitting}
+                >
+                  <Text style={[styles.actionBtnText, { color: colors.background }]}>Done</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    {
+                      backgroundColor: colors.cardBackgroundLight,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      opacity: submitting ? 0.6 : 1,
+                    },
+                  ]}
+                  onPress={() => handleLogPast("skipped")}
+                  disabled={submitting}
+                >
+                  <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>
+                    Skipped
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
 
           <Text style={[styles.sectionLabel, { color: colors.textTertiary }]}>
             CURRENT CYCLE ({checkins.length})
@@ -220,7 +537,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { ...Typography.title3, flex: 1, textAlign: "center" },
   scroll: { paddingHorizontal: Spacing.xxl, gap: Spacing.sm },
-  summaryCard: { padding: Spacing.lg, marginBottom: Spacing.md },
+  summaryCard: { padding: Spacing.lg, marginBottom: Spacing.sm },
   summaryTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   summaryLabel: { ...Typography.body3, letterSpacing: 0.8, marginBottom: 4 },
   tempText: { fontSize: 20, fontWeight: "700" },
@@ -233,7 +550,54 @@ const styles = StyleSheet.create({
   countLabel: { ...Typography.body3 },
   datesRow: { flexDirection: "row", justifyContent: "space-between" },
   dateText: { ...Typography.body3 },
-  sectionLabel: { ...Typography.body3, letterSpacing: 0.8, marginBottom: Spacing.xs },
+  calendarCard: { padding: Spacing.md, marginBottom: Spacing.sm },
+  calHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: Spacing.sm,
+  },
+  calTitle: { ...Typography.body1, fontWeight: "600" },
+  calRow: { flexDirection: "row", marginBottom: 4 },
+  calWeekday: { width: "14.285%", textAlign: "center", ...Typography.body3 },
+  calGrid: { flexDirection: "row", flexWrap: "wrap" },
+  calCell: {
+    width: "14.285%",
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 8,
+    gap: 2,
+  },
+  calDayText: { fontSize: 13, fontWeight: "500" },
+  calDot: { width: 5, height: 5, borderRadius: 3 },
+  calHint: { ...Typography.body3, textAlign: "center", marginTop: Spacing.xs },
+  backfillCard: { padding: Spacing.md, gap: Spacing.sm, marginBottom: Spacing.sm, borderWidth: 1 },
+  backfillHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  stepChips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.xs },
+  stepChip: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  stepChipText: { fontSize: 13, fontWeight: "500" },
+  noteInput: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  actionRow: { flexDirection: "row", gap: Spacing.sm },
+  actionBtn: { flex: 1, borderRadius: 10, paddingVertical: 11, alignItems: "center" },
+  actionBtnText: { fontSize: 14, fontWeight: "600" },
+  sectionLabel: {
+    ...Typography.body3,
+    letterSpacing: 0.8,
+    marginBottom: Spacing.xs,
+    marginTop: Spacing.xs,
+  },
   emptyCard: {
     borderWidth: 1,
     borderRadius: 12,

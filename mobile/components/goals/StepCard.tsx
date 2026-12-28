@@ -45,11 +45,12 @@ interface Props {
   step: StepDraft;
   index: number;
   showDelete: boolean;
+  hideSchedule?: boolean;
   onUpdate: (patch: Partial<StepDraft>) => void;
   onRemove: () => void;
 }
 
-export function StepCard({ step, index, showDelete, onUpdate, onRemove }: Props) {
+export function StepCard({ step, index, showDelete, hideSchedule, onUpdate, onRemove }: Props) {
   const { colors } = useTheme();
   const s = styles(colors);
 
@@ -139,7 +140,7 @@ export function StepCard({ step, index, showDelete, onUpdate, onRemove }: Props)
       </View>
 
       {/* FREQUENCY — recurring only */}
-      {step.type === "recurring" && (
+      {step.type === "recurring" && !hideSchedule && (
         <>
           <View style={[s.divider, { backgroundColor: colors.border }]} />
 

@@ -72,7 +72,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .returning({ id: paths.id });
     }
 
-    const { title, type, cadence, estimatedMinutes, allowedWeekdays, order } = parsed.data;
+    const {
+      title,
+      type,
+      cadence,
+      estimatedMinutes,
+      allowedWeekdays,
+      order,
+      rotationGroup,
+      rotationOrder,
+    } = parsed.data;
 
     const [step] = await db
       .insert(steps)
@@ -85,6 +94,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         estimatedMinutes,
         allowedWeekdays,
         order: order ?? 0,
+        rotationGroup: rotationGroup ?? null,
+        rotationOrder: rotationOrder ?? null,
       })
       .returning();
 

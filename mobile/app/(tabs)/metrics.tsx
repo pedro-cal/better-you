@@ -3,7 +3,7 @@ import { StyleSheet, ScrollView, View, ActivityIndicator, Text } from "react-nat
 import { useRouter, useFocusEffect } from "expo-router";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { DomainCard, DomainIcon } from "@/components/goals/DomainCard";
-import { buildDomainBreakdown, DOMAIN_ICONS } from "@/components/goals/DomainGrid";
+import { DomainGrid, buildDomainBreakdown, DOMAIN_ICONS } from "@/components/goals/DomainGrid";
 import { TabSelector } from "@/components/goals/TabSelector";
 import { BottomNav } from "@/components/navigation";
 import { LandscapeHeader } from "@/components/LandscapeHeader";
@@ -134,6 +134,15 @@ export default function MetricsScreen() {
                     })}
                   </View>
                 </View>
+
+                {domainStats.some((d) => d.activeGoals > 0) && (
+                  <View style={styles.gridWrap}>
+                    <DomainGrid
+                      domainStats={domainStats.filter((d) => d.activeGoals > 0)}
+                      allStats={allStats}
+                    />
+                  </View>
+                )}
               </>
             )}
           </View>
@@ -165,4 +174,5 @@ const styles = StyleSheet.create({
   planningIcon: { width: 24, alignItems: "center", justifyContent: "center" },
   domainName: { ...Typography.body2 },
   planningStatus: { ...Typography.body3 },
+  gridWrap: { marginHorizontal: -24 },
 });

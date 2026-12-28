@@ -24,6 +24,55 @@ function toStepStatus(status: ApiCheckin["status"]): Step["status"] {
   return "TODO";
 }
 
+function filterRotationSteps<T extends ApiStep & { goalId: string }>(
+  allSteps: T[],
+  recentCheckins: ApiCheckin[],
+  todayCheckinsByStep: Map<string, ApiCheckin>,
+): T[] {
+  const groups = new Map<string, T[]>();
+  const nonRotated: T[] = [];
+
+  for (const step of allSteps) {
+    if (step.rotationGroup) {
+      const key = `${step.goalId}:${step.rotationGroup}`;
+      const list = groups.get(key) ?? [];
+      list.push(step);
+      groups.set(key, list);
+    } else {
+      nonRotated.push(step);
+    }
+  }
+
+  const picked: T[] = [...nonRotated];
+
+  for (const groupSteps of groups.values()) {
+    const sorted = [...groupSteps].sort(
+      (a, b) => (a.rotationOrder ?? a.order) - (b.rotationOrder ?? b.order),
+    );
+
+    const doneToday = sorted.find((s) => todayCheckinsByStep.has(s.id));
+    if (doneToday) {
+      picked.push(doneToday);
+      continue;
+    }
+
+    const groupIds = new Set(sorted.map((s) => s.id));
+    const latestDone = recentCheckins
+      .filter((c) => c.status === "done" && groupIds.has(c.stepId))
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+
+    if (!latestDone) {
+      picked.push(sorted[0]);
+    } else {
+      const lastIdx = sorted.findIndex((s) => s.id === latestDone.stepId);
+      const nextIdx = lastIdx >= 0 ? (lastIdx + 1) % sorted.length : 0;
+      picked.push(sorted[nextIdx]);
+    }
+  }
+
+  return picked;
+}
+
 export function useCheckins() {
   const goalsQuery = useGoals();
   const activeGoals = (goalsQuery.data ?? []).filter((g) => g.state === "active");
@@ -34,23 +83,27 @@ export function useCheckins() {
       const today = todayLocalISO();
       const todayWeekday = WEEKDAYS[new Date().getDay()];
 
-      const [stepsPerGoal, checkinsResult] = await Promise.all([
+      const [stepsPerGoal, checkinsResult, allCheckinsResult] = await Promise.all([
         Promise.all(
           activeGoals.map((g: ApiGoal) =>
             apiFetch<ApiStep[]>(`/api/goals/${g.id}/steps`).then((r) =>
-              r.data.map((s) => ({ ...s, goalTitle: g.title })),
+              r.data.map((s) => ({ ...s, goalId: g.id, goalTitle: g.title })),
             ),
           ),
         ),
         apiFetch<ApiCheckin[]>(`/api/checkins?dateFrom=${today}&dateTo=${today}`).then(
           (r) => r.data,
         ),
+        apiFetch<ApiCheckin[]>(`/api/checkins`).then((r) => r.data),
       ]);
 
-      const allSteps = stepsPerGoal.flat().filter((step) => isScheduledToday(step, todayWeekday));
+      const scheduledSteps = stepsPerGoal
+        .flat()
+        .filter((step) => isScheduledToday(step, todayWeekday));
       const checkinsByStepId = new Map(checkinsResult.map((c) => [c.stepId, c]));
+      const visibleSteps = filterRotationSteps(scheduledSteps, allCheckinsResult, checkinsByStepId);
 
-      return allSteps.map((step): Step => {
+      return visibleSteps.map((step): Step => {
         const checkin = checkinsByStepId.get(step.id);
         return {
           id: step.id,

@@ -157,6 +157,8 @@ export const steps = pgTable('steps', {
   cadence: text('cadence'),
   estimatedMinutes: integer('estimated_minutes'),
   allowedWeekdays: text('allowed_weekdays').array(),
+  rotationGroup: text('rotation_group'),
+  rotationOrder: integer('rotation_order'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });

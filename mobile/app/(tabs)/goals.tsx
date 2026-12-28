@@ -4,16 +4,11 @@ import { useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/contexts/ThemeContext";
-import { TabSelector, DomainGrid, ActiveGoalsSection } from "@/components/goals";
+import { TabSelector, ActiveGoalsSection } from "@/components/goals";
 import { BottomNav } from "@/components/navigation";
 import { LandscapeHeader } from "@/components/LandscapeHeader";
 import { mockQuotes } from "@/data/mockData";
-import {
-  useGoals,
-  toGoal,
-  computeDomainStats,
-  computeAllStats,
-} from "@/src/features/goals/useGoals";
+import { useGoals, toGoal } from "@/src/features/goals/useGoals";
 import { useJourneys, toJourneyAsGoal } from "@/src/features/goals/useJourneys";
 
 const TABS = [
@@ -50,9 +45,6 @@ export default function GoalsScreen() {
     .map(toGoal);
 
   const visibleJourneys = apiJourneys.filter((j) => j.state !== "archived").map(toJourneyAsGoal);
-
-  const domainStats = computeDomainStats(apiGoals.filter((g) => g.journeyId === null));
-  const allStats = computeAllStats(apiGoals.filter((g) => g.journeyId === null));
 
   const handleNavPress = (item: string) => {
     switch (item) {
@@ -93,7 +85,6 @@ export default function GoalsScreen() {
                 dotColor={colors.textTertiary}
               />
             )}
-            {domainStats.length > 0 && <DomainGrid domainStats={domainStats} allStats={allStats} />}
           </>
         )}
       </ScrollView>

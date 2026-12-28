@@ -178,6 +178,25 @@
   - New `mobile/app/goals/checkins.tsx` screen (summary + check-ins list filtered to current cycle)
   - Editable `Start Date` / `Target Date` + **Reset Goal** action on `mobile/app/goals/[id].tsx`
 
+### F2.3 — Check-in Calendar & Past Backfill `[x]`
+**Prerequisites**: F2.2 `[x]`, B5 `[x]`  
+**Scope**: Month calendar view and backfilling past check-ins inside `mobile/app/goals/checkins.tsx`.
+
+- Interactive month calendar with colored dots (`done` / `skipped` / `missed`)
+- Tap any past or current day (future dates disabled) to log a check-in via `POST /api/checkins`
+- Start-date guard: prompt before moving `goal.startDate` earlier if chosen date `< startDate`
+
+### F2.4 — Step Rotation Support (A/B/C Sequence) `[x]`
+**Prerequisites**: F2.2 `[x]`, B4 `[x]`  
+**Scope**: Lightweight alternating step sequence independent of fixed weekdays (e.g., Push → Pull → Legs).
+
+- Add nullable `rotation_group` (`text`) and `rotation_order` (`integer`) on `steps` + migration
+- Update shared step schemas and `POST/PATCH` step routes
+- Update `useCheckins.ts` to pick the next step in a rotation group based on last `done` check-in
+- Rotation UI (`Alternate steps A → B → C`) + shared schedule inside `mobile/app/goals/[id].tsx`
+- Expanded `GoalCard` now fetches steps and shows real `Load`, `Days`, and `STEPS` summary (with `A/B/C` badges)
+- Collapsed `GoalCard` shows real `Progress` (`done ÷ expected`) for time-bound/completed goals and `Engagement` meter (`Warm` / `Cooling` / `Cold`) for ongoing goals
+
 ---
 
 ## F3 — Home/Act Screen (Real Data) `[x]`

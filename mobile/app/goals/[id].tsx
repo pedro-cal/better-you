@@ -19,7 +19,8 @@ import { Typography, Spacing, getCardStyle } from "@/constants/DesignTokens";
 import { apiFetch } from "@/src/lib/apiClient";
 import { queryClient } from "@/src/state/query";
 import type { ApiGoal, ApiStep } from "@better-you/shared";
-import { StepCard, makeStep, type StepDraft } from "@/components/goals/StepCard";
+import { StepCard, makeStep, WEEKDAYS, type StepDraft } from "@/components/goals/StepCard";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 import {
   countOccurrencesBetween,
   computeTargetDateForOccurrences,
@@ -90,6 +91,11 @@ export default function GoalEditScreen() {
 
   const [steps, setSteps] = useState<StepDraft[]>([]);
   const [dirtyStepIds, setDirtyStepIds] = useState<Set<string>>(new Set());
+  const [rotationEnabled, setRotationEnabled] = useState(false);
+  const [rotationDirty, setRotationDirty] = useState(false);
+  const [rotationOrderIds, setRotationOrderIds] = useState<string[]>([]);
+  const [rotationIsDaily, setRotationIsDaily] = useState(true);
+  const [rotationWeekdays, setRotationWeekdays] = useState<string[]>([]);
 
   useEffect(() => {
     if (!id) return;
@@ -107,6 +113,28 @@ export default function GoalEditScreen() {
         setIsTimeBound(!!goalRes.data.targetDate);
         setSelectedState(goalRes.data.state);
         setSteps(stepsRes.data.map(apiStepToDraft));
+        const rotated = stepsRes.data
+          .filter((st) => st.type === "recurring" && st.rotationGroup)
+          .sort((a, b) => (a.rotationOrder ?? a.order) - (b.rotationOrder ?? b.order));
+        if (rotated.length > 0) {
+          setRotationEnabled(true);
+          setRotationOrderIds(rotated.map((st) => st.id));
+          const first = rotated[0];
+          setRotationIsDaily(
+            first.cadence === "daily" || (!first.cadence && !first.allowedWeekdays?.length),
+          );
+          setRotationWeekdays(first.allowedWeekdays ?? []);
+        } else {
+          setRotationEnabled(false);
+          const recs = stepsRes.data.filter((st) => st.type === "recurring");
+          setRotationOrderIds(recs.map((st) => st.id));
+          if (recs[0]) {
+            setRotationIsDaily(
+              recs[0].cadence === "daily" || (!recs[0].cadence && !recs[0].allowedWeekdays?.length),
+            );
+            setRotationWeekdays(recs[0].allowedWeekdays ?? []);
+          }
+        }
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -120,6 +148,7 @@ export default function GoalEditScreen() {
     targetDate.trim() !== (goal?.targetDate ?? "") ||
     selectedState !== (goal?.state ?? "") ||
     dirtyStepIds.size > 0 ||
+    rotationDirty ||
     steps.some((s) => !s.stepId);
 
   const updateStep = (localId: string, patch: Partial<StepDraft>) => {
@@ -178,8 +207,24 @@ export default function GoalEditScreen() {
         setGoal(data);
       }
 
-      // Patch dirty existing steps
-      for (const stepId of dirtyStepIds) {
+      // Patch dirty existing steps (and rotation fields when toggled/reordered)
+      const recurringIdsInOrder = [
+        ...rotationOrderIds.filter((rid) =>
+          steps.some((st) => st.localId === rid && st.type === "recurring"),
+        ),
+        ...steps
+          .filter((st) => st.type === "recurring" && !rotationOrderIds.includes(st.localId))
+          .map((st) => st.localId),
+      ];
+
+      const idsToPatch = new Set(dirtyStepIds);
+      if (rotationDirty) {
+        for (const st of steps) {
+          if (st.stepId && st.type === "recurring") idsToPatch.add(st.stepId);
+        }
+      }
+
+      for (const stepId of idsToPatch) {
         const s = steps.find((st) => st.stepId === stepId);
         if (!s) continue;
         const body: Record<string, unknown> = {
@@ -187,8 +232,26 @@ export default function GoalEditScreen() {
           estimatedMinutes: s.estimatedMinutes || undefined,
         };
         if (s.type === "recurring") {
-          body.cadence = s.isDaily ? "daily" : "custom";
-          body.allowedWeekdays = s.isDaily ? null : s.allowedWeekdays;
+          body.cadence = rotationEnabled
+            ? rotationIsDaily
+              ? "daily"
+              : "custom"
+            : s.isDaily
+              ? "daily"
+              : "custom";
+          body.allowedWeekdays = rotationEnabled
+            ? rotationIsDaily
+              ? null
+              : rotationWeekdays
+            : s.isDaily
+              ? null
+              : s.allowedWeekdays;
+          if (rotationDirty) {
+            body.rotationGroup = rotationEnabled ? "default" : null;
+            body.rotationOrder = rotationEnabled
+              ? Math.max(0, recurringIdsInOrder.indexOf(s.localId))
+              : null;
+          }
         }
         await apiFetch(`/api/steps/${stepId}`, {
           method: "PATCH",
@@ -220,6 +283,7 @@ export default function GoalEditScreen() {
       }
 
       setDirtyStepIds(new Set());
+      setRotationDirty(false);
       await queryClient.invalidateQueries({ queryKey: ["goals"] });
       router.back();
     } catch (e) {
@@ -660,12 +724,212 @@ export default function GoalEditScreen() {
         {/* Steps section */}
         <Text style={[s.sectionLabel, { color: colors.textTertiary }]}>STEPS</Text>
 
+        {steps.filter((st) => st.type === "recurring").length >= 2 && (
+          <View
+            style={[
+              s.rotationCard,
+              getCardStyle("medium"),
+              { backgroundColor: colors.cardBackground, borderColor: colors.cardBorderHighlight },
+            ]}
+          >
+            <TouchableOpacity
+              style={s.rotationHeader}
+              activeOpacity={0.75}
+              onPress={() => {
+                const next = !rotationEnabled;
+                setRotationEnabled(next);
+                setRotationDirty(true);
+                if (next) {
+                  const recIds = steps
+                    .filter((st) => st.type === "recurring")
+                    .map((st) => st.localId);
+                  setRotationOrderIds((prev) => [
+                    ...prev.filter((rid) => recIds.includes(rid)),
+                    ...recIds.filter((rid) => !prev.includes(rid)),
+                  ]);
+                }
+              }}
+            >
+              <View style={s.rotationTitleWrap}>
+                <Ionicons
+                  name="repeat-outline"
+                  size={16}
+                  color={rotationEnabled ? colors.primary : colors.textSecondary}
+                />
+                <Text style={[s.rotationTitle, { color: colors.textPrimary }]}>
+                  Alternate steps (A → B → C)
+                </Text>
+              </View>
+              <View
+                style={[
+                  s.rotationPill,
+                  {
+                    backgroundColor: rotationEnabled
+                      ? `${colors.primary}22`
+                      : colors.cardBackgroundLight,
+                    borderColor: rotationEnabled ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    s.rotationPillText,
+                    { color: rotationEnabled ? colors.primary : colors.textTertiary },
+                  ]}
+                >
+                  {rotationEnabled ? "ON" : "OFF"}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {rotationEnabled && (
+              <View style={s.rotationList}>
+                {(() => {
+                  const recSteps = steps.filter((st) => st.type === "recurring");
+                  const ordered = [
+                    ...rotationOrderIds
+                      .map((rid) => recSteps.find((st) => st.localId === rid))
+                      .filter((st): st is StepDraft => !!st),
+                    ...recSteps.filter((st) => !rotationOrderIds.includes(st.localId)),
+                  ];
+                  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+                  const move = (idx: number, delta: number) => {
+                    const target = idx + delta;
+                    if (target < 0 || target >= ordered.length) return;
+                    const ids = ordered.map((st) => st.localId);
+                    const [item] = ids.splice(idx, 1);
+                    ids.splice(target, 0, item);
+                    setRotationOrderIds(ids);
+                    setRotationDirty(true);
+                  };
+                  return ordered.map((st, idx) => (
+                    <View
+                      key={st.localId}
+                      style={[s.rotationRow, { borderTopColor: colors.border }]}
+                    >
+                      <View style={[s.rotationBadge, { backgroundColor: `${colors.primary}22` }]}>
+                        <Text style={[s.rotationBadgeText, { color: colors.primary }]}>
+                          {letters[idx] ?? idx + 1}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[s.rotationStepName, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {st.title.trim() || "Untitled step"}
+                      </Text>
+                      <View style={s.rotationArrows}>
+                        <TouchableOpacity
+                          onPress={() => move(idx, -1)}
+                          disabled={idx === 0}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        >
+                          <Ionicons
+                            name="chevron-up"
+                            size={16}
+                            color={idx === 0 ? colors.textTertiary : colors.textSecondary}
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => move(idx, 1)}
+                          disabled={idx === ordered.length - 1}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        >
+                          <Ionicons
+                            name="chevron-down"
+                            size={16}
+                            color={
+                              idx === ordered.length - 1
+                                ? colors.textTertiary
+                                : colors.textSecondary
+                            }
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ));
+                })()}
+                <View
+                  style={[s.divider, { backgroundColor: colors.border, marginTop: Spacing.sm }]}
+                />
+
+                <View style={s.rotFreqHeader}>
+                  <Text style={[s.fieldLabel, { color: colors.textTertiary }]}>
+                    SHARED SCHEDULE
+                  </Text>
+                  <ToggleSwitch
+                    value={rotationIsDaily}
+                    onValueChange={(v) => {
+                      setRotationIsDaily(v);
+                      setRotationDirty(true);
+                      setSteps((prev) =>
+                        prev.map((st) => (st.type === "recurring" ? { ...st, isDaily: v } : st)),
+                      );
+                    }}
+                    activeLabel="Daily"
+                    inactiveLabel="Custom"
+                  />
+                </View>
+
+                <View style={s.rotWeekdayRow}>
+                  {WEEKDAYS.map((day) => {
+                    const selected = !rotationIsDaily && rotationWeekdays.includes(day.value);
+                    return (
+                      <TouchableOpacity
+                        key={day.value}
+                        onPress={() => {
+                          const nextDays = rotationWeekdays.includes(day.value)
+                            ? rotationWeekdays.filter((d) => d !== day.value)
+                            : [...rotationWeekdays, day.value];
+                          setRotationIsDaily(false);
+                          setRotationWeekdays(nextDays);
+                          setRotationDirty(true);
+                          setSteps((prev) =>
+                            prev.map((st) =>
+                              st.type === "recurring"
+                                ? { ...st, isDaily: false, allowedWeekdays: nextDays }
+                                : st,
+                            ),
+                          );
+                        }}
+                        style={[
+                          s.rotDayChip,
+                          {
+                            backgroundColor: selected
+                              ? `${colors.primary}22`
+                              : colors.cardBackgroundLight,
+                            borderColor: selected ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.rotDayChipText,
+                            { color: selected ? colors.primary : colors.textTertiary },
+                          ]}
+                        >
+                          {day.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[s.occHint, { color: colors.textTertiary }]}>
+                  Only the next step after your last done check-in shows on Home.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
         {steps.map((step, index) => (
           <StepCard
             key={step.localId}
             step={step}
             index={index}
             showDelete
+            hideSchedule={rotationEnabled && step.type === "recurring"}
             onUpdate={(patch) => updateStep(step.localId, patch)}
             onRemove={() => removeStep(step)}
           />
@@ -828,6 +1092,62 @@ const styles = (colors: ColorScheme) =>
       alignItems: "center",
     },
     modeChipText: { fontSize: 14, fontWeight: "600" },
+    rotationCard: {
+      padding: Spacing.md,
+      marginBottom: Spacing.md,
+    },
+    rotationHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    rotationTitleWrap: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
+    rotationTitle: { ...Typography.body2, fontWeight: "600" },
+    rotationPill: {
+      borderWidth: 1,
+      borderRadius: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    rotationPillText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+    rotationList: { marginTop: Spacing.sm },
+    rotationRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: Spacing.sm,
+      paddingVertical: 8,
+      borderTopWidth: 1,
+    },
+    rotationBadge: {
+      width: 24,
+      height: 24,
+      borderRadius: 6,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    rotationBadgeText: { fontSize: 12, fontWeight: "700" },
+    rotationStepName: { ...Typography.body2, flex: 1 },
+    rotationArrows: { flexDirection: "row", alignItems: "center", gap: 6 },
+    rotFreqHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginVertical: Spacing.xs,
+    },
+    rotWeekdayRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      gap: 4,
+      marginBottom: Spacing.sm,
+    },
+    rotDayChip: {
+      flex: 1,
+      borderWidth: 1,
+      borderRadius: 8,
+      paddingVertical: 8,
+      alignItems: "center",
+    },
+    rotDayChipText: { fontSize: 12, fontWeight: "600" },
     errorText: { fontSize: 13, marginVertical: Spacing.sm },
     ctaContainer: {
       paddingHorizontal: Spacing.xxl,
