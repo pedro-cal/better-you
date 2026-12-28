@@ -88,6 +88,8 @@ function RootLayoutNav() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="auth" />
           <Stack.Screen name="goals" />
+          <Stack.Screen name="community" />
+          <Stack.Screen name="assistant" />
         </Stack>
       </NavThemeProvider>
     </ThemeProvider>

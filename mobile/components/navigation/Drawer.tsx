@@ -115,6 +115,26 @@ export function Drawer({ open, onClose }: DrawerProps) {
 
           {/* Menu items */}
           <View style={styles.menu}>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                onClose();
+                router.push("/community" as never);
+              }}
+            >
+              <Ionicons name="people-outline" size={20} color={colors.textSecondary} />
+              <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>Community</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                onClose();
+                router.push("/assistant" as never);
+              }}
+            >
+              <Ionicons name="sparkles-outline" size={20} color={colors.textSecondary} />
+              <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>Assistant</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
               <Ionicons name="log-out-outline" size={20} color={colors.textSecondary} />
               <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>Log Out</Text>
