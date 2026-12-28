@@ -185,28 +185,30 @@ const styles = StyleSheet.create({
   },
   // Summary breakdown
   breakdownBlock: {
-    flex: 1,
-    justifyContent: "space-evenly",
-    marginBottom: 8,
+    gap: 4,
+    marginBottom: 4,
   },
   breakdownRow: {
     flexDirection: "row",
     alignItems: "center",
+    height: 28,
     gap: 6,
   },
   breakdownIcon: {
-    width: 22,
+    width: 24,
     alignItems: "center",
+    justifyContent: "center",
   },
   breakdownLabel: {
     ...Typography.body2,
-    width: 80,
+    width: 82,
   },
   breakdownScore: {
     ...Typography.body2,
     fontWeight: "600",
-    width: 28,
+    width: 38,
     textAlign: "right",
+    fontVariant: ["tabular-nums"],
   },
   breakdownBar: {
     flex: 1,

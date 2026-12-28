@@ -200,7 +200,7 @@
 
 ---
 
-## F5 — Metrics Screen (Real Data) `[ ]`
+## F5 — Metrics Screen (Real Data) `[x]`
 **Prerequisites**: F1 `[x]`, B5 `[x]`  
 **Scope**: Remove mock imports from `mobile/app/(tabs)/metrics.tsx`.
 
