@@ -13,6 +13,11 @@
 ## Status
 - `[ ]` Not started · `[~]` In progress · `[x]` Complete
 
+### Demo Account (Dev / Seeded Data)
+- **Email:** `pedroluna2@hotmail.com`
+- **Password:** `123456789`
+*(Dev/demo data only — do not reuse for real accounts.)*
+
 ---
 
 ## B1 — Backend Scaffold `[x]`
@@ -128,6 +133,17 @@
 - Drawer menu (`mobile/components/navigation/Drawer.tsx`) with logout, accessible from all tabs via floating hamburger button in `(tabs)/_layout.tsx`
 - Token storage uses AsyncStorage (MMKV deferred to native dev build)
 
+### F1.1 — Password Reset `[x]`
+**Prerequisites**: B3 `[x]`, F1 `[x]`  
+**Scope**: End-to-end forgot/reset password flow (backend + mobile).
+
+- Shared Zod schemas: `ForgotPasswordSchema`, `ResetPasswordSchema`
+- DB table: `password_reset_tokens` (SHA-256 hashed tokens, 1h expiry, single-use)
+- Backend routes: `POST /api/auth/forgot-password` (anti-enumeration), `POST /api/auth/reset-password`
+- Email helper: `backend/lib/email.ts` (logs reset token in dev; ready for Resend/SMTP in prod)
+- Mobile screens: `mobile/app/auth/forgot-password.tsx`, `mobile/app/auth/reset-password.tsx`
+- Link from `mobile/app/auth/login.tsx` ("Forgot password?") and mutations in `useAuth.tsx`
+
 ---
 
 ## F2 — Goals Screen (Real Data) `[x]`
@@ -148,6 +164,19 @@
 - Domain carousel: horizontally scrollable, snap-to-center, peeking next card as affordance
 - Overload strip shown in both stages, updated in Stage 2 as steps are added
 - On submit: `POST /api/goals` → then batch `POST /api/goals/:id/steps` for each defined step
+
+### F2.2 — Goal Dates, Temperature, Check-ins Screen & Reset Cycles `[x]`
+**Prerequisites**: F2 `[x]`, B5 `[x]`  
+**Scope**: Surface goal warmth/engagement, start/target dates, check-ins history screen, icon actions on GoalCard, and reset-with-cycle-snapshot.
+
+- Shared schemas: `startDate`/`targetDate` on goal schemas + `ResetGoalSchema`
+- DB: nullable `start_date`/`target_date` on `goals` + `goal_cycles` snapshot table (write-only history for future recommendations)
+- Backend: `GET /api/goals/:id/checkins`, `POST /api/goals/:id/reset`, `startDate`/`targetDate` support in `GET/POST/PATCH /api/goals`
+- Mobile:
+  - Replace `Edit` link on `GoalCard` with icon actions (**Check-ins** + **Edit**)
+  - Show `Last check-in`, temperature (`Warm` / `Drifting` / `Cold`), and `Target` date on expanded `GoalCard`
+  - New `mobile/app/goals/checkins.tsx` screen (summary + check-ins list filtered to current cycle)
+  - Editable `Start Date` / `Target Date` + **Reset Goal** action on `mobile/app/goals/[id].tsx`
 
 ---
 
@@ -196,3 +225,38 @@
 
 - Checkpoint screen with 3 prompts → `POST /api/checkpoints`
 - Soft-gate new goal creation behind incomplete checkpoint (non-punitive — can dismiss)
+
+---
+
+## S2 — Production Email Delivery (MVP) `[ ]`
+**Prerequisites**: F1.1 `[x]`, S1 `[x]`  
+**Scope**: Wire a real transactional email provider into `backend/lib/email.ts` (`sendPasswordResetEmail`) before opening the app to real users.
+
+### Requirements
+- Custom sending domain (~$10–$15/year if not already owned) — required to send to arbitrary user addresses
+- DNS records configured once: **SPF**, **DKIM**, and optionally **DMARC**
+- Vercel env vars: provider API key (e.g., `RESEND_API_KEY`) and `EMAIL_FROM` (e.g., `Better You <noreply@yourdomain.com>`)
+- Replace the `console.warn` in the production branch of `backend/lib/email.ts` with the provider SDK/HTTP call
+
+### Provider Comparison & Costs
+| Provider | Free Tier | First Paid Tier | Notes |
+|---|---|---|---|
+| **Resend** *(recommended)* | **3,000 emails/mo** (100/day cap), 3 domains | **$20/mo** (50,000 emails) | Best DX for Next.js + Vercel, React Email support, no card needed for free tier. |
+| **Postmark** | **100 emails/mo** | **$15/mo** (10,000 emails) | Gold standard for transactional deliverability; steep jump after free tier. |
+| **AWS SES** | Pennies | ~$0.10 / 1,000 emails | Cheapest at scale, more setup (IAM, sandbox exit review). |
+
+### Recommendation
+- **Default choice for MVP:** Use **Resend** on the free tier ($0/mo + domain cost) — plenty for MVP and beta testing.
+- **Alternative:** If auth is migrated to **Clerk** or **Auth0** before launch, they handle password-reset emails out of the box, making this task unnecessary.
+- **Nice-to-have at launch:** Switch from a 64-char copy/paste reset token to a deep link (`betteryou://auth/reset-password?token=...`) or a 6-digit OTP code.
+
+---
+
+## F6.1 — User Timezone Support `[ ]`
+**Prerequisites**: F1 `[x]`, B3 `[x]`  
+**Scope**: Persist user IANA timezone for accurate push notifications, streaks, and backend day-boundary calculations.
+
+- Add nullable `timezone` (`text`, e.g. `America/Sao_Paulo`) column to `users` + migration
+- Accept `timezone` in `PatchPreferencesSchema` and `PATCH /api/me/preferences`
+- Auto-detect device timezone via `expo-localization` (`getCalendars()[0]?.timeZone`) and sync on login/app start
+- Also update `useSubmitCheckin` to use local `YYYY-MM-DD` (matching `useCheckins.ts`)

@@ -47,6 +47,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (parsed.data.intent !== undefined) updates.intent = parsed.data.intent;
     if (parsed.data.completionCriteria !== undefined)
       updates.completionCriteria = parsed.data.completionCriteria;
+    if (parsed.data.startDate !== undefined) updates.startDate = parsed.data.startDate;
+    if (parsed.data.targetDate !== undefined) updates.targetDate = parsed.data.targetDate;
 
     const [updated] = await db
       .update(goals)

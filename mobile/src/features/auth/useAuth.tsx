@@ -61,6 +61,15 @@ interface AuthResponse {
   user: AuthUser;
 }
 
+interface ForgotPasswordResponse {
+  message: string;
+  devToken?: string;
+}
+
+interface ResetPasswordResponse {
+  message: string;
+}
+
 export function useAuth() {
   const { token, user, isLoadingToken, setAuth, clearAuth } = useAuthContext();
 
@@ -82,6 +91,22 @@ export function useAuth() {
     onSuccess: ({ data }) => setAuth(data.token, data.user),
   });
 
+  const forgotPassword = useMutation({
+    mutationFn: (vars: { email: string }) =>
+      apiFetch<ForgotPasswordResponse>("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify(vars),
+      }),
+  });
+
+  const resetPassword = useMutation({
+    mutationFn: (vars: { token: string; password: string }) =>
+      apiFetch<ResetPasswordResponse>("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify(vars),
+      }),
+  });
+
   return {
     token,
     user,
@@ -89,6 +114,8 @@ export function useAuth() {
     isLoadingToken,
     login,
     register,
+    forgotPassword,
+    resetPassword,
     logout: clearAuth,
   };
 }

@@ -74,6 +74,10 @@ export default function LoginScreen() {
           )}
         </TouchableOpacity>
 
+        <Link href="/auth/forgot-password" style={s.link}>
+          <Text style={{ color: colors.primary }}>Forgot password?</Text>
+        </Link>
+
         <Link href="/auth/register" style={s.link}>
           Don&apos;t have an account? <Text style={{ color: colors.primary }}>Register</Text>
         </Link>

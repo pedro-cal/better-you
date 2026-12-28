@@ -20,7 +20,20 @@ import { apiFetch } from "@/src/lib/apiClient";
 import { queryClient } from "@/src/state/query";
 import type { ApiGoal, ApiStep } from "@better-you/shared";
 import { StepCard, makeStep, type StepDraft } from "@/components/goals/StepCard";
+import {
+  countOccurrencesBetween,
+  computeTargetDateForOccurrences,
+  addDurationToIsoDate,
+} from "@/utils/recurrence";
 import type { ColorScheme } from "@/constants/Colors";
+
+const DURATION_PRESETS: { label: string; amount: number; unit: "weeks" | "months" }[] = [
+  { label: "1w", amount: 1, unit: "weeks" },
+  { label: "2w", amount: 2, unit: "weeks" },
+  { label: "1m", amount: 1, unit: "months" },
+  { label: "3m", amount: 3, unit: "months" },
+  { label: "6m", amount: 6, unit: "months" },
+];
 
 const VALID_TRANSITIONS: Record<string, string[]> = {
   draft: ["queued", "active", "abandoned"],
@@ -69,7 +82,11 @@ export default function GoalEditScreen() {
   const [title, setTitle] = useState("");
   const [intent, setIntent] = useState("");
   const [completionCriteria, setCompletionCriteria] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+  const [isTimeBound, setIsTimeBound] = useState(false);
   const [selectedState, setSelectedState] = useState("");
+  const [resetting, setResetting] = useState(false);
 
   const [steps, setSteps] = useState<StepDraft[]>([]);
   const [dirtyStepIds, setDirtyStepIds] = useState<Set<string>>(new Set());
@@ -85,6 +102,9 @@ export default function GoalEditScreen() {
         setTitle(goalRes.data.title);
         setIntent(goalRes.data.intent ?? "");
         setCompletionCriteria(goalRes.data.completionCriteria ?? "");
+        setStartDate(goalRes.data.startDate ?? "");
+        setTargetDate(goalRes.data.targetDate ?? "");
+        setIsTimeBound(!!goalRes.data.targetDate);
         setSelectedState(goalRes.data.state);
         setSteps(stepsRes.data.map(apiStepToDraft));
       })
@@ -96,6 +116,8 @@ export default function GoalEditScreen() {
     title.trim() !== (goal?.title ?? "") ||
     intent.trim() !== (goal?.intent ?? "") ||
     completionCriteria.trim() !== (goal?.completionCriteria ?? "") ||
+    startDate.trim() !== (goal?.startDate ?? "") ||
+    targetDate.trim() !== (goal?.targetDate ?? "") ||
     selectedState !== (goal?.state ?? "") ||
     dirtyStepIds.size > 0 ||
     steps.some((s) => !s.stepId);
@@ -138,7 +160,9 @@ export default function GoalEditScreen() {
       const textDirty =
         title.trim() !== goal.title ||
         intent.trim() !== (goal.intent ?? "") ||
-        completionCriteria.trim() !== (goal.completionCriteria ?? "");
+        completionCriteria.trim() !== (goal.completionCriteria ?? "") ||
+        startDate.trim() !== (goal.startDate ?? "") ||
+        targetDate.trim() !== (goal.targetDate ?? "");
 
       if (textDirty) {
         const { data } = await apiFetch<ApiGoal>(`/api/goals/${id}`, {
@@ -147,6 +171,8 @@ export default function GoalEditScreen() {
             title: title.trim(),
             intent: intent.trim() || null,
             completionCriteria: completionCriteria.trim() || null,
+            startDate: startDate.trim() || null,
+            targetDate: targetDate.trim() || null,
           }),
         });
         setGoal(data);
@@ -201,6 +227,42 @@ export default function GoalEditScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleReset = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    Alert.alert(
+      "Reset Goal Cycle",
+      "This saves the current run to history for future insights and starts fresh from today. Older check-ins will be hidden from the active view.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset",
+          onPress: async () => {
+            setResetting(true);
+            setError(null);
+            try {
+              const { data } = await apiFetch<{ goal: ApiGoal }>(`/api/goals/${id}/reset`, {
+                method: "POST",
+                body: JSON.stringify({
+                  startDate: today,
+                  targetDate: targetDate.trim() || null,
+                }),
+              });
+              setGoal(data.goal);
+              setStartDate(data.goal.startDate ?? today);
+              setTargetDate(data.goal.targetDate ?? "");
+              await queryClient.invalidateQueries({ queryKey: ["goals"] });
+              await queryClient.invalidateQueries({ queryKey: ["goals", id, "checkins"] });
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Reset failed");
+            } finally {
+              setResetting(false);
+            }
+          },
+        },
+      ],
+    );
   };
 
   const handleDelete = () => {
@@ -389,7 +451,211 @@ export default function GoalEditScreen() {
             onChangeText={setCompletionCriteria}
             returnKeyType="done"
           />
+
+          <View style={[s.divider, { backgroundColor: colors.border }]} />
+
+          <Text style={[s.fieldLabel, { color: colors.textTertiary }]}>HORIZON</Text>
+          <View style={s.modeRow}>
+            {[
+              { label: "Ongoing", value: false },
+              { label: "Time-bound", value: true },
+            ].map((opt) => {
+              const active = isTimeBound === opt.value;
+              return (
+                <TouchableOpacity
+                  key={opt.label}
+                  style={[
+                    s.modeChip,
+                    {
+                      backgroundColor: active ? `${colors.primary}22` : colors.cardBackgroundLight,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                  onPress={() => {
+                    setIsTimeBound(opt.value);
+                    if (!opt.value) setTargetDate("");
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      s.modeChipText,
+                      { color: active ? colors.primary : colors.textSecondary },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={[s.divider, { backgroundColor: colors.border }]} />
+
+          <Text style={[s.fieldLabel, { color: colors.textTertiary }]}>
+            START DATE (YYYY-MM-DD)
+          </Text>
+          <TextInput
+            style={[
+              s.input,
+              {
+                backgroundColor: colors.cardBackgroundLight,
+                borderColor: colors.border,
+                color: colors.textPrimary,
+              },
+            ]}
+            placeholder="Optional (e.g. 2026-12-27)"
+            placeholderTextColor={colors.textTertiary}
+            value={startDate}
+            onChangeText={setStartDate}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          {isTimeBound && (
+            <>
+              <View style={[s.divider, { backgroundColor: colors.border }]} />
+
+              <Text style={[s.fieldLabel, { color: colors.textTertiary }]}>
+                TARGET DATE (YYYY-MM-DD)
+              </Text>
+              <TextInput
+                style={[
+                  s.input,
+                  {
+                    backgroundColor: colors.cardBackgroundLight,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+                placeholder="Optional (e.g. 2027-01-26)"
+                placeholderTextColor={colors.textTertiary}
+                value={targetDate}
+                onChangeText={setTargetDate}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+
+              <View style={s.presetRow}>
+                {DURATION_PRESETS.map((p) => {
+                  const baseStart = startDate.trim() || new Date().toISOString().slice(0, 10);
+                  const computed = addDurationToIsoDate(baseStart, p.amount, p.unit);
+                  const active = computed !== null && targetDate.trim() === computed;
+                  return (
+                    <TouchableOpacity
+                      key={p.label}
+                      style={[
+                        s.presetChip,
+                        {
+                          backgroundColor: active
+                            ? `${colors.primary}22`
+                            : colors.cardBackgroundLight,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                      onPress={() => {
+                        if (computed) setTargetDate(computed);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          s.presetChipText,
+                          { color: active ? colors.primary : colors.textSecondary },
+                        ]}
+                      >
+                        {p.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {steps.some((st) => st.type === "recurring") && (
+                <>
+                  <View style={[s.divider, { backgroundColor: colors.border }]} />
+                  <Text style={[s.fieldLabel, { color: colors.textTertiary }]}>
+                    EXPECTED OCCURRENCES
+                  </Text>
+                  {steps
+                    .filter((st) => st.type === "recurring")
+                    .map((st) => {
+                      const baseStart = startDate.trim() || new Date().toISOString().slice(0, 10);
+                      const count = targetDate.trim()
+                        ? countOccurrencesBetween(
+                            baseStart,
+                            targetDate.trim(),
+                            st.isDaily,
+                            st.allowedWeekdays,
+                          )
+                        : null;
+                      return (
+                        <View key={st.localId} style={s.occRow}>
+                          <Text
+                            style={[s.occLabel, { color: colors.textSecondary }]}
+                            numberOfLines={1}
+                          >
+                            {st.title.trim() || "Untitled step"}
+                          </Text>
+                          <TextInput
+                            style={[
+                              s.occInput,
+                              {
+                                backgroundColor: colors.cardBackgroundLight,
+                                borderColor: colors.border,
+                                color: colors.textPrimary,
+                              },
+                            ]}
+                            value={count !== null ? String(count) : ""}
+                            placeholder="—"
+                            placeholderTextColor={colors.textTertiary}
+                            keyboardType="number-pad"
+                            onChangeText={(txt) => {
+                              const cleaned = txt.replace(/[^0-9]/g, "");
+                              if (!cleaned) {
+                                setTargetDate("");
+                                return;
+                              }
+                              const n = parseInt(cleaned, 10);
+                              const computed = computeTargetDateForOccurrences(
+                                baseStart,
+                                n,
+                                st.isDaily,
+                                st.allowedWeekdays,
+                              );
+                              if (computed) setTargetDate(computed);
+                            }}
+                          />
+                        </View>
+                      );
+                    })}
+                  <Text style={[s.occHint, { color: colors.textTertiary }]}>
+                    Editing either Target Date or Occurrences updates the other.
+                  </Text>
+                </>
+              )}
+            </>
+          )}
         </View>
+
+        {/* Reset goal cycle */}
+        <TouchableOpacity
+          style={[s.resetButton, { borderColor: colors.border }]}
+          onPress={handleReset}
+          disabled={resetting}
+          activeOpacity={0.75}
+        >
+          {resetting ? (
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+          ) : (
+            <>
+              <Ionicons name="refresh-outline" size={16} color={colors.textSecondary} />
+              <Text style={[s.resetText, { color: colors.textSecondary }]}>
+                Reset goal cycle (start fresh today)
+              </Text>
+            </>
+          )}
+        </TouchableOpacity>
 
         {/* Steps section */}
         <Text style={[s.sectionLabel, { color: colors.textTertiary }]}>STEPS</Text>
@@ -509,6 +775,59 @@ const styles = (colors: ColorScheme) =>
       marginBottom: Spacing.md,
     },
     addStepText: { fontSize: 14, fontWeight: "500" },
+    resetButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: Spacing.sm,
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingVertical: 14,
+      marginBottom: Spacing.lg,
+    },
+    resetText: { fontSize: 14, fontWeight: "500" },
+    occRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: Spacing.md,
+    },
+    occLabel: { flex: 1, fontSize: 14 },
+    occInput: {
+      width: 72,
+      borderRadius: 8,
+      borderWidth: 1,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: 6,
+      fontSize: 14,
+      textAlign: "center",
+    },
+    occHint: { fontSize: 12, marginTop: 2 },
+    presetRow: {
+      flexDirection: "row",
+      gap: Spacing.xs,
+      marginTop: 2,
+    },
+    presetChip: {
+      flex: 1,
+      borderWidth: 1,
+      borderRadius: 8,
+      paddingVertical: 7,
+      alignItems: "center",
+    },
+    presetChipText: { fontSize: 13, fontWeight: "600" },
+    modeRow: {
+      flexDirection: "row",
+      gap: Spacing.sm,
+    },
+    modeChip: {
+      flex: 1,
+      borderWidth: 1,
+      borderRadius: 10,
+      paddingVertical: 10,
+      alignItems: "center",
+    },
+    modeChipText: { fontSize: 14, fontWeight: "600" },
     errorText: { fontSize: 13, marginVertical: Spacing.sm },
     ctaContainer: {
       paddingHorizontal: Spacing.xxl,

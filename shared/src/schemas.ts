@@ -31,6 +31,15 @@ export const RegisterSchema = z.object({
   password: z.string().min(8),
 });
 
+export const ForgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+
+export const ResetPasswordSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(8),
+});
+
 export const PatchPreferencesSchema = z.object({
   preferredLocale: z.string().optional(),
   focusWallEnabled: z.boolean().optional(),
@@ -50,12 +59,16 @@ export type ApiUser = z.infer<typeof ApiUserSchema>;
 
 // ── Goals ─────────────────────────────────────────────────────────────────────
 
+const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD');
+
 export const CreateGoalSchema = z.object({
   domain: LifeDomainSchema,
   title: z.string().min(1).max(200),
   intent: z.string().max(500).optional(),
   completionCriteria: z.string().max(500).optional(),
   journeyId: z.string().uuid().optional(),
+  startDate: IsoDateSchema.optional(),
+  targetDate: IsoDateSchema.optional(),
 });
 export type CreateGoalInput = z.infer<typeof CreateGoalSchema>;
 
@@ -63,6 +76,14 @@ export const PatchGoalSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   intent: z.string().max(500).nullable().optional(),
   completionCriteria: z.string().max(500).nullable().optional(),
+  startDate: IsoDateSchema.nullable().optional(),
+  targetDate: IsoDateSchema.nullable().optional(),
+});
+
+export const ResetGoalSchema = z.object({
+  startDate: IsoDateSchema.optional(),
+  targetDate: IsoDateSchema.nullable().optional(),
+  reason: z.string().max(500).optional(),
 });
 
 export const TransitionGoalSchema = z.object({
@@ -78,6 +99,8 @@ export const ApiGoalSchema = z.object({
   intent: z.string().nullable(),
   completionCriteria: z.string().nullable(),
   state: GoalStateSchema,
+  startDate: z.string().nullable().optional(),
+  targetDate: z.string().nullable().optional(),
   activatedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),

@@ -33,7 +33,7 @@ export const POST = withAuth(async (req, { userId }) => {
     return NextResponse.json({ error: parsed.error.message }, { status: 400 });
   }
 
-  const { domain, title, intent, completionCriteria, journeyId } = parsed.data;
+  const { domain, title, intent, completionCriteria, journeyId, startDate, targetDate } = parsed.data;
 
   // Capacity/overload check
   const [avail] = await db
@@ -59,7 +59,16 @@ export const POST = withAuth(async (req, { userId }) => {
 
   const [goal] = await db
     .insert(goals)
-    .values({ userId, domain: domain as LifeDomain, title, intent, completionCriteria, journeyId })
+    .values({
+      userId,
+      domain: domain as LifeDomain,
+      title,
+      intent,
+      completionCriteria,
+      journeyId,
+      startDate: startDate ?? null,
+      targetDate: targetDate ?? null,
+    })
     .returning();
 
   return NextResponse.json(

@@ -26,6 +26,19 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
+// ─── Password Reset Tokens ───────────────────────────────────────────────────
+
+export const passwordResetTokens = pgTable('password_reset_tokens', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at').notNull(),
+  usedAt: timestamp('used_at'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
 // ─── Availability ─────────────────────────────────────────────────────────────
 
 export const availability = pgTable('availability', {
@@ -89,10 +102,29 @@ export const goals = pgTable('goals', {
   intent: text('intent'),
   completionCriteria: text('completion_criteria'),
   state: text('state').notNull().default('draft'),
+  startDate: date('start_date'),
+  targetDate: date('target_date'),
   activatedAt: timestamp('activated_at'),
   completedAt: timestamp('completed_at'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+// ─── Goal Cycles (write-only history snapshots on reset) ─────────────────────
+
+export const goalCycles = pgTable('goal_cycles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  goalId: uuid('goal_id')
+    .notNull()
+    .references(() => goals.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  startedAt: date('started_at').notNull(),
+  targetDate: date('target_date'),
+  endedAt: timestamp('ended_at').notNull().defaultNow(),
+  reason: text('reason'),
+  stepsSnapshot: jsonb('steps_snapshot').notNull().default([]),
+  statsJson: jsonb('stats_json').notNull().default({}),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
 // ─── Paths (PathInstance) ─────────────────────────────────────────────────────

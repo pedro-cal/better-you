@@ -28,5 +28,7 @@ export interface Goal {
   assignedDays?: string[]; // e.g. ["Mon", "Wed", "Fri"]
   engagementStatus?: EngagementStatus;
   startDate?: string; // ISO date
+  targetDate?: string; // ISO date (YYYY-MM-DD)
+  lastCheckInDate?: string; // ISO date (YYYY-MM-DD)
   steps?: GoalStep[];
 }

@@ -3,8 +3,19 @@ import { apiFetch } from "@/src/lib/apiClient";
 import { useGoals, type ApiGoal } from "@/src/features/goals/useGoals";
 import type { ApiStep, ApiCheckin, Step } from "@better-you/shared";
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+function todayLocalISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isScheduledToday(step: ApiStep, todayWeekday: string): boolean {
+  if (!step.allowedWeekdays || step.allowedWeekdays.length === 0) return true;
+  return step.allowedWeekdays.some((d) => d.toLowerCase() === todayWeekday.toLowerCase());
 }
 
 function toStepStatus(status: ApiCheckin["status"]): Step["status"] {
@@ -20,7 +31,8 @@ export function useCheckins() {
   return useQuery({
     queryKey: ["today-steps", activeGoals.map((g) => g.id)],
     queryFn: async (): Promise<Step[]> => {
-      const today = todayISO();
+      const today = todayLocalISO();
+      const todayWeekday = WEEKDAYS[new Date().getDay()];
 
       const [stepsPerGoal, checkinsResult] = await Promise.all([
         Promise.all(
@@ -35,7 +47,7 @@ export function useCheckins() {
         ),
       ]);
 
-      const allSteps = stepsPerGoal.flat();
+      const allSteps = stepsPerGoal.flat().filter((step) => isScheduledToday(step, todayWeekday));
       const checkinsByStepId = new Map(checkinsResult.map((c) => [c.stepId, c]));
 
       return allSteps.map((step): Step => {

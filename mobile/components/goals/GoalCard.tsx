@@ -6,6 +6,11 @@ import { useTheme } from "@/src/contexts/ThemeContext";
 import { getCardStyle, Spacing, Typography } from "@/constants/DesignTokens";
 import { Goal, GoalStep, CheckIn, EngagementStatus, GoalStepStatus } from "@/data/types";
 import { estimateCompletionDate, formatEstimatedDate } from "@/utils/estimateCompletion";
+import {
+  useGoalCheckins,
+  computeGoalTemperature,
+  formatRelativeDays,
+} from "@/src/features/goals/useGoals";
 import { DomainIcon } from "./DomainCard";
 import { DOMAIN_ICONS } from "./DomainGrid";
 
@@ -155,15 +160,29 @@ export function GoalCard({ goal }: GoalCardProps) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const iconDef = DOMAIN_ICONS[goal.domain];
+  const { data: checkinsData, isLoading: checkinsLoading } = useGoalCheckins(goal.id, expanded);
+
+  const lastCheckinDate = checkinsData?.checkins?.[0]?.date ?? goal.lastCheckInDate ?? null;
+  const computedTemp = computeGoalTemperature(lastCheckinDate);
 
   const engagementColor = goal.engagementStatus
     ? ENGAGEMENT_COLORS[goal.engagementStatus]
-    : colors.textTertiary;
+    : expanded && !checkinsLoading
+      ? ENGAGEMENT_COLORS[computedTemp.status]
+      : colors.textTertiary;
 
-  const estimatedDate =
-    goal.startDate != null
-      ? formatEstimatedDate(estimateCompletionDate(goal.progress, goal.startDate))
+  const engagementText = goal.engagementStatus
+    ? ENGAGEMENT_LABELS[goal.engagementStatus]
+    : expanded && !checkinsLoading
+      ? computedTemp.label
       : "—";
+
+  const targetDisplay =
+    goal.targetDate != null
+      ? goal.targetDate
+      : goal.startDate != null
+        ? formatEstimatedDate(estimateCompletionDate(goal.progress, goal.startDate))
+        : "—";
 
   return (
     <TouchableOpacity
@@ -239,15 +258,23 @@ export function GoalCard({ goal }: GoalCardProps) {
               </Text>
             </View>
             <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: colors.textTertiary }]}>Engagement</Text>
-              <Text style={[styles.detailValue, { color: engagementColor }]}>
-                {goal.engagementStatus ? ENGAGEMENT_LABELS[goal.engagementStatus] : "—"}
+              <Text style={[styles.detailKey, { color: colors.textTertiary }]}>Last check-in</Text>
+              <Text style={[styles.detailValue, { color: colors.textSecondary }]}>
+                {checkinsLoading ? "…" : formatRelativeDays(lastCheckinDate)}
               </Text>
             </View>
             <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: colors.textTertiary }]}>Est. complete</Text>
+              <Text style={[styles.detailKey, { color: colors.textTertiary }]}>Temperature</Text>
+              <Text style={[styles.detailValue, { color: engagementColor }]}>
+                {checkinsLoading ? "…" : engagementText}
+              </Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={[styles.detailKey, { color: colors.textTertiary }]}>
+                {goal.targetDate ? "Target" : "Est. complete"}
+              </Text>
               <Text style={[styles.detailValue, { color: colors.textSecondary }]}>
-                {estimatedDate}
+                {targetDisplay}
               </Text>
             </View>
           </View>
@@ -268,16 +295,33 @@ export function GoalCard({ goal }: GoalCardProps) {
             </>
           )}
 
-          {/* Edit footer */}
+          {/* Action footer */}
           <View style={[styles.editFooter, { borderTopColor: colors.border }]}>
+            <TouchableOpacity
+              onPress={(e) => {
+                e.stopPropagation();
+                router.push({
+                  pathname: "/goals/checkins",
+                  params: { id: goal.id, title: goal.title },
+                });
+              }}
+              style={styles.iconAction}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="time-outline" size={16} color={colors.textSecondary} />
+              <Text style={[styles.editLink, { color: colors.textSecondary }]}>Check-ins</Text>
+            </TouchableOpacity>
+
             <TouchableOpacity
               onPress={(e) => {
                 e.stopPropagation();
                 router.push(`/goals/${goal.id}`);
               }}
+              style={styles.iconAction}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={[styles.editLink, { color: colors.textTertiary }]}>Edit</Text>
+              <Ionicons name="create-outline" size={16} color={colors.textSecondary} />
+              <Text style={[styles.editLink, { color: colors.textSecondary }]}>Edit</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -448,9 +492,15 @@ const styles = StyleSheet.create({
   editFooter: {
     flexDirection: "row",
     justifyContent: "flex-end",
+    gap: Spacing.lg,
     paddingTop: Spacing.sm,
     marginTop: Spacing.xs,
     borderTopWidth: 1,
+  },
+  iconAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   editLink: {
     fontSize: 13,
