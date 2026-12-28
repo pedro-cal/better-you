@@ -39,6 +39,7 @@
     "@react-navigation/native": "^7.1.6",
     "@tanstack/react-query": "^5.84.2",
     "expo": "~54.0.33",
+    "expo-av": "^16.0.8",
     "expo-constants": "^18.0.13",
     "expo-font": "~14.0.11",
     "expo-linear-gradient": "~15.0.8",
