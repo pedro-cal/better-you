@@ -279,3 +279,38 @@
 - Accept `timezone` in `PatchPreferencesSchema` and `PATCH /api/me/preferences`
 - Auto-detect device timezone via `expo-localization` (`getCalendars()[0]?.timeZone`) and sync on login/app start
 - Also update `useSubmitCheckin` to use local `YYYY-MM-DD` (matching `useCheckins.ts`)
+
+---
+
+## C1 — Community / Social MVP `[ ]`
+**Prerequisites**: B3 `[x]`, B5 `[x]`, F1 `[x]`  
+**Scope**: Ambient community presence per `PRODUCT_FOUNDATIONS.md §5 & §8` (not a social feed; skip Pod clustering & strict points enforcement for MVP v1).
+
+- **DB & migration**: `posts` (`id`, `user_id`, `type`: `BOOST_REQUEST | PROGRESS_SHARE`, `domain`, `body`, `anonymous`, `status`: `open | closed | expired`, `created_at`), `post_replies` (`id`, `post_id`, `user_id`, `body`, `created_at`), `activity_signals` (`id`, `user_id`, `domain`, `type`, `summary`, `created_at`)
+- **Shared Zod schemas**: `CreatePostSchema`, `CreateReplySchema`, `ApiPostSchema`, `ApiReplySchema`, `ApiActivitySignalSchema`
+- **Backend API**:
+  - `GET /api/posts`, `POST /api/posts`, `POST /api/posts/[id]/replies`
+  - `GET /api/activity-signals` (recent ambient signals, excluding caller's private details)
+  - Emit an `activity_signals` row when check-ins/posts/replies are created (lightweight hook in existing routes)
+- **Mobile**:
+  - `mobile/src/features/community/useCommunity.ts` (React Query hooks)
+  - `mobile/app/community/index.tsx` (ambient signals strip + Boost Requests / Progress Shares list + reply & create post modal)
+  - Entry point in `Drawer.tsx` (or `BottomNav`)
+
+---
+
+## A1 — AI Assistant MVP (Text + Voice) `[ ]`
+**Prerequisites**: B4 `[x]`, B5 `[x]`, F1 `[x]`  
+**Scope**: Simple chat interface supporting text and audio messages to view/create/update goals and log check-ins.
+
+- **Backend**:
+  - Install `@google/genai` (supports text + audio natively in one call; no separate Whisper step)
+  - Env var: `GEMINI_API_KEY` in `backend/.env`
+  - `POST /api/assistant` (protected with `withAuth`): accepts `{ message?: string, audioBase64?: string, audioMimeType?: string, history?: [...] }`
+  - Function-calling tools wrapping existing DB logic: `listGoals`, `createGoal`, `updateGoal`, `logCheckin`
+  - Returns `{ data: { reply: string, actions: Array<{ tool, summary, ok }> } }`
+- **Mobile**:
+  - Add audio recording package compatible with Expo SDK 54 (`expo-audio` or `expo-av`)
+  - `mobile/app/assistant/index.tsx`: chat messages + text input + mic record/stop button + action summary pills
+  - Entry point in `Drawer.tsx` (or floating button)
+- **v1 scope guard**: Keep chat history in client state (no `chat_messages` table yet); degrade gracefully if `GEMINI_API_KEY` is missing
