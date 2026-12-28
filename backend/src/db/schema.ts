@@ -207,3 +207,41 @@ export const adjustments = pgTable('adjustments', {
   after: jsonb('after').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
+
+// ─── Community (C1) ───────────────────────────────────────────────────────────
+
+export const posts = pgTable('posts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(), // BOOST_REQUEST | PROGRESS_SHARE
+  domain: text('domain').$type<LifeDomain>(),
+  body: text('body').notNull(),
+  anonymous: boolean('anonymous').notNull().default(false),
+  status: text('status').notNull().default('open'), // open | closed | expired
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const postReplies = pgTable('post_replies', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  postId: uuid('post_id')
+    .notNull()
+    .references(() => posts.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const activitySignals = pgTable('activity_signals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  domain: text('domain').$type<LifeDomain>(),
+  type: text('type').notNull(), // checkin | post | reply
+  summary: text('summary').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});

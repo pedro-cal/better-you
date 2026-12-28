@@ -224,3 +224,52 @@ export const FromTemplateSchema = z.object({
   completionCriteria: z.string().max(500).optional(),
   journeyId: z.string().uuid().optional(),
 });
+
+// ── Community (C1) ────────────────────────────────────────────────────────────
+
+export const PostTypeSchema = z.enum(['BOOST_REQUEST', 'PROGRESS_SHARE']);
+export const PostStatusSchema = z.enum(['open', 'closed', 'expired']);
+
+export const CreatePostSchema = z.object({
+  type: PostTypeSchema,
+  domain: LifeDomainSchema.optional(),
+  body: z.string().min(1).max(1000),
+  anonymous: z.boolean().optional(),
+});
+
+export const CreateReplySchema = z.object({
+  body: z.string().min(1).max(500),
+});
+
+export const ApiReplySchema = z.object({
+  id: z.string().uuid(),
+  postId: z.string().uuid(),
+  userId: z.string().uuid(),
+  authorName: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+export type ApiReply = z.infer<typeof ApiReplySchema>;
+
+export const ApiPostSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  authorName: z.string(),
+  type: PostTypeSchema,
+  domain: LifeDomainSchema.nullable(),
+  body: z.string(),
+  anonymous: z.boolean(),
+  status: PostStatusSchema,
+  replies: z.array(ApiReplySchema),
+  createdAt: z.string(),
+});
+export type ApiPost = z.infer<typeof ApiPostSchema>;
+
+export const ApiActivitySignalSchema = z.object({
+  id: z.string().uuid(),
+  domain: LifeDomainSchema.nullable(),
+  type: z.string(),
+  summary: z.string(),
+  createdAt: z.string(),
+});
+export type ApiActivitySignal = z.infer<typeof ApiActivitySignalSchema>;
