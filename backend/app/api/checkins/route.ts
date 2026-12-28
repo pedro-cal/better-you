@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/src/db';
-import { checkins, steps, paths, goals } from '@/src/db/schema';
+import { checkins, steps, paths, goals, activitySignals } from '@/src/db/schema';
 import { withAuth } from '@/lib/withAuth';
 import { eq, and } from 'drizzle-orm';
 import { CreateCheckinSchema } from '@better-you/shared';
@@ -17,7 +17,7 @@ export const POST = withAuth(async (req, { userId }) => {
 
   // Verify ownership: step → path → goal → user
   const [owned] = await db
-    .select({ stepId: steps.id })
+    .select({ stepId: steps.id, domain: goals.domain })
     .from(steps)
     .innerJoin(paths, eq(paths.id, steps.pathId))
     .innerJoin(goals, and(eq(goals.id, paths.goalId), eq(goals.userId, userId)))
@@ -43,6 +43,15 @@ export const POST = withAuth(async (req, { userId }) => {
     .insert(checkins)
     .values({ stepId, date, status, difficulty, mood, logText })
     .returning();
+
+  if (status === 'done') {
+    await db.insert(activitySignals).values({
+      userId,
+      domain: owned.domain,
+      type: 'checkin',
+      summary: `Someone completed a step in ${owned.domain}`,
+    });
+  }
 
   return NextResponse.json({ data: created }, { status: 201 });
 });
