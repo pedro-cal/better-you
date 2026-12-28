@@ -282,7 +282,7 @@
 
 ---
 
-## C1 — Community / Social MVP `[ ]`
+## C1 — Community / Social MVP `[x]`
 **Prerequisites**: B3 `[x]`, B5 `[x]`, F1 `[x]`  
 **Scope**: Ambient community presence per `PRODUCT_FOUNDATIONS.md §5 & §8` (not a social feed; skip Pod clustering & strict points enforcement for MVP v1).
 
@@ -299,7 +299,7 @@
 
 ---
 
-## A1 — AI Assistant MVP (Text + Voice) `[ ]`
+## A1 — AI Assistant MVP (Text + Voice) `[x]`
 **Prerequisites**: B4 `[x]`, B5 `[x]`, F1 `[x]`  
 **Scope**: Simple chat interface supporting text and audio messages to view/create/update goals and log check-ins.
 
