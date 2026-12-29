@@ -15,11 +15,13 @@ export function withAuth(handler: AuthedHandler) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    let payload: ReturnType<typeof verifyJwt>;
     try {
-      const payload = verifyJwt(token);
-      return await handler(req, { userId: payload.sub, params: ctx?.params });
+      payload = verifyJwt(token);
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    return await handler(req, { userId: payload.sub, params: ctx?.params });
   };
 }

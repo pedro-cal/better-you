@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenAI, Type, type FunctionDeclaration, type Content, type Part } from '@google/genai';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { LifeDomain } from '@better-you/shared';
 import { db } from '@/src/db';
 import { activitySignals, checkins, goals, paths, steps } from '@/src/db/schema';
 import { withAuth } from '@/lib/withAuth';
+
+const PendingActionInputSchema = z.object({
+  tool: z.enum(['createGoal', 'addSteps', 'updateGoal', 'logCheckin']),
+  args: z.record(z.string(), z.unknown()),
+});
 
 const AssistantRequestSchema = z.object({
   message: z.string().max(4000).optional(),
@@ -20,9 +25,10 @@ const AssistantRequestSchema = z.object({
     )
     .max(20)
     .optional(),
+  confirmActions: z.array(PendingActionInputSchema).max(20).optional(),
 });
 
-const MODEL = 'gemini-2.5-flash';
+const MODEL = 'gemini-3.5-flash-lite';
 
 const TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
@@ -40,7 +46,8 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: 'createGoal',
-    description: 'Create a new goal for the user.',
+    description:
+      'Create a new goal for the user, optionally with ordered steps (e.g. a sequence of books, milestones, or habits).',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -52,8 +59,45 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
         intent: { type: Type.STRING, description: 'Optional why/intent.' },
         startDate: { type: Type.STRING, description: 'Optional YYYY-MM-DD start date.' },
         targetDate: { type: Type.STRING, description: 'Optional YYYY-MM-DD target date.' },
+        steps: {
+          type: Type.ARRAY,
+          description:
+            'Optional ordered list of steps for this goal. Use type "one_time" for items done once (e.g. reading each book), "recurring" for ongoing habits.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Step title.' },
+              type: { type: Type.STRING, description: '"one_time" or "recurring".' },
+              estimatedMinutes: { type: Type.NUMBER, description: 'Optional minutes estimate.' },
+            },
+            required: ['title'],
+          },
+        },
       },
       required: ['title', 'domain'],
+    },
+  },
+  {
+    name: 'addSteps',
+    description: 'Add one or more ordered steps to an existing goal by its UUID.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        goalId: { type: Type.STRING, description: 'Goal UUID.' },
+        steps: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Step title.' },
+              type: { type: Type.STRING, description: '"one_time" or "recurring".' },
+              estimatedMinutes: { type: Type.NUMBER, description: 'Optional minutes estimate.' },
+            },
+            required: ['title'],
+          },
+        },
+      },
+      required: ['goalId', 'steps'],
     },
   },
   {
@@ -95,6 +139,135 @@ interface ActionResult {
   tool: string;
   summary: string;
   ok: boolean;
+}
+
+interface PendingAction {
+  tool: 'createGoal' | 'addSteps' | 'updateGoal' | 'logCheckin';
+  summary: string;
+  details?: string[];
+  args: Record<string, unknown>;
+}
+
+interface ParsedStepArg {
+  title: string;
+  type: 'one_time' | 'recurring';
+  estimatedMinutes: number | null;
+}
+
+const MUTATING_TOOLS = new Set(['createGoal', 'addSteps', 'updateGoal', 'logCheckin']);
+
+function parseStepArgs(raw: unknown): ParsedStepArg[] {
+  if (!Array.isArray(raw)) return [];
+  const result: ParsedStepArg[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title ?? '').trim();
+    if (!title) continue;
+    const type = obj.type === 'recurring' ? 'recurring' : 'one_time';
+    const estimatedMinutes =
+      typeof obj.estimatedMinutes === 'number' && obj.estimatedMinutes > 0
+        ? Math.round(obj.estimatedMinutes)
+        : null;
+    result.push({ title, type, estimatedMinutes });
+  }
+  return result;
+}
+
+function describePendingAction(
+  tool: 'createGoal' | 'addSteps' | 'updateGoal' | 'logCheckin',
+  args: Record<string, unknown>,
+): PendingAction {
+  if (tool === 'createGoal') {
+    const title = String(args.title ?? '').trim() || 'Untitled goal';
+    const rawDomain = String(args.domain ?? 'BODY').toUpperCase();
+    const domain = VALID_DOMAINS.has(rawDomain) ? rawDomain : 'BODY';
+    const stepList = parseStepArgs(args.steps);
+    const details = stepList.map((s, idx) => `${idx + 1}. ${s.title}`);
+    const stepNote = stepList.length > 0 ? ` with ${stepList.length} step(s)` : '';
+    return {
+      tool,
+      summary: `Create goal "${title}" (${domain})${stepNote}`,
+      details: details.length > 0 ? details : undefined,
+      args,
+    };
+  }
+  if (tool === 'addSteps') {
+    const stepList = parseStepArgs(args.steps);
+    return {
+      tool,
+      summary: `Add ${stepList.length} step(s) to existing goal`,
+      details: stepList.map((s, idx) => `${idx + 1}. ${s.title}`),
+      args,
+    };
+  }
+  if (tool === 'updateGoal') {
+    const changes: string[] = [];
+    if (typeof args.title === 'string') changes.push(`title → "${args.title}"`);
+    if (typeof args.state === 'string') changes.push(`state → ${args.state}`);
+    if (typeof args.startDate === 'string') changes.push(`start → ${args.startDate}`);
+    if (typeof args.targetDate === 'string') changes.push(`target → ${args.targetDate}`);
+    return {
+      tool,
+      summary: `Update goal${changes.length > 0 ? `: ${changes.join(', ')}` : ''}`,
+      args,
+    };
+  }
+  const status = args.status === 'skipped' ? 'skipped' : 'done';
+  const date = typeof args.date === 'string' ? args.date : new Date().toISOString().slice(0, 10);
+  return {
+    tool,
+    summary: `Log "${status}" check-in (${date})`,
+    args,
+  };
+}
+
+async function insertStepsIdempotently(
+  goalId: string,
+  stepList: ParsedStepArg[],
+): Promise<{ added: number; skipped: number }> {
+  if (stepList.length === 0) return { added: 0, skipped: 0 };
+
+  let [path] = await db
+    .select({ id: paths.id })
+    .from(paths)
+    .where(eq(paths.goalId, goalId))
+    .limit(1);
+
+  if (!path) {
+    [path] = await db.insert(paths).values({ goalId }).returning({ id: paths.id });
+  }
+
+  const existingSteps = await db
+    .select({ title: steps.title, order: steps.order })
+    .from(steps)
+    .where(eq(steps.pathId, path.id));
+
+  const existingTitles = new Set(existingSteps.map((s) => s.title.trim().toLowerCase()));
+  let nextOrder =
+    existingSteps.length > 0 ? Math.max(...existingSteps.map((s) => s.order)) + 1 : 0;
+
+  let added = 0;
+  let skipped = 0;
+  for (const s of stepList) {
+    const key = s.title.toLowerCase();
+    if (existingTitles.has(key)) {
+      skipped++;
+      continue;
+    }
+    await db.insert(steps).values({
+      pathId: path.id,
+      title: s.title,
+      type: s.type,
+      source: 'user',
+      estimatedMinutes: s.estimatedMinutes,
+      order: nextOrder++,
+    });
+    existingTitles.add(key);
+    added++;
+  }
+
+  return { added, skipped };
 }
 
 const VALID_DOMAINS = new Set<string>([
@@ -173,6 +346,35 @@ async function executeTool(
           action: { tool: name, summary: 'Create goal failed (missing title)', ok: false },
         };
       }
+
+      const [existing] = await db
+        .select()
+        .from(goals)
+        .where(
+          and(
+            eq(goals.userId, userId),
+            eq(goals.domain, domain),
+            sql`lower(trim(${goals.title})) = ${title.toLowerCase()}`,
+            notInArray(goals.state, ['abandoned', 'archived']),
+          ),
+        )
+        .limit(1);
+
+      const stepList = parseStepArgs(args.steps);
+
+      if (existing) {
+        const { added } = await insertStepsIdempotently(existing.id, stepList);
+        const extra = added > 0 ? ` and added ${added} new step(s)` : '';
+        return {
+          output: { goal: existing, alreadyExists: true, stepsAdded: added },
+          action: {
+            tool: name,
+            summary: `Goal "${existing.title}" already exists (skipped duplicate)${extra}`,
+            ok: true,
+          },
+        };
+      }
+
       const [created] = await db
         .insert(goals)
         .values({
@@ -186,9 +388,51 @@ async function executeTool(
         })
         .returning();
 
+      const { added } = await insertStepsIdempotently(created.id, stepList);
+      const stepNote = added > 0 ? ` with ${added} step(s)` : '';
+
       return {
-        output: { goal: created },
-        action: { tool: name, summary: `Created goal "${created.title}" (${domain})`, ok: true },
+        output: { goal: created, stepsAdded: added },
+        action: {
+          tool: name,
+          summary: `Created goal "${created.title}" (${domain})${stepNote}`,
+          ok: true,
+        },
+      };
+    }
+
+    if (name === 'addSteps') {
+      const goalId = String(args.goalId ?? '');
+      const stepList = parseStepArgs(args.steps);
+      if (stepList.length === 0) {
+        return {
+          output: { error: 'No valid steps provided' },
+          action: { tool: name, summary: 'Add steps failed (empty list)', ok: false },
+        };
+      }
+
+      const [existing] = await db
+        .select({ id: goals.id, title: goals.title })
+        .from(goals)
+        .where(and(eq(goals.id, goalId), eq(goals.userId, userId)))
+        .limit(1);
+
+      if (!existing) {
+        return {
+          output: { error: 'Goal not found' },
+          action: { tool: name, summary: 'Add steps failed (goal not found)', ok: false },
+        };
+      }
+
+      const { added, skipped } = await insertStepsIdempotently(existing.id, stepList);
+      const skipNote = skipped > 0 ? `, skipped ${skipped} duplicate(s)` : '';
+      return {
+        output: { added, skipped },
+        action: {
+          tool: name,
+          summary: `Added ${added} step(s) to "${existing.title}"${skipNote}`,
+          ok: true,
+        },
       };
     }
 
@@ -235,7 +479,12 @@ async function executeTool(
           : new Date().toISOString().slice(0, 10);
 
       const [owned] = await db
-        .select({ stepId: steps.id, title: steps.title, domain: goals.domain })
+        .select({
+          stepId: steps.id,
+          type: steps.type,
+          title: steps.title,
+          domain: goals.domain,
+        })
         .from(steps)
         .innerJoin(paths, eq(paths.id, steps.pathId))
         .innerJoin(goals, and(eq(goals.id, paths.goalId), eq(goals.userId, userId)))
@@ -264,6 +513,25 @@ async function executeTool(
             ok: true,
           },
         };
+      }
+
+      if (owned.type === 'one_time' && status === 'done') {
+        const [alreadyDone] = await db
+          .select()
+          .from(checkins)
+          .where(and(eq(checkins.stepId, stepId), eq(checkins.status, 'done')))
+          .limit(1);
+
+        if (alreadyDone) {
+          return {
+            output: { checkin: alreadyDone, alreadyExists: true },
+            action: {
+              tool: name,
+              summary: `"${owned.title}" was already completed on ${alreadyDone.date}`,
+              ok: true,
+            },
+          };
+        }
       }
 
       const [created] = await db
@@ -315,7 +583,29 @@ export const POST = withAuth(async (req, { userId }) => {
     return NextResponse.json({ error: parsed.error.message }, { status: 400 });
   }
 
-  const { message, audioBase64, audioMimeType, history = [] } = parsed.data;
+  const { message, audioBase64, audioMimeType, history = [], confirmActions } = parsed.data;
+
+  // Execute user-confirmed pending actions directly without re-calling Gemini
+  if (confirmActions && confirmActions.length > 0) {
+    const actions: ActionResult[] = [];
+    for (const pending of confirmActions) {
+      const { action } = await executeTool(userId, pending.tool, pending.args);
+      actions.push(action);
+    }
+    const okCount = actions.filter((a) => a.ok).length;
+    return NextResponse.json({
+      data: {
+        configured: true,
+        reply:
+          okCount === actions.length
+            ? 'Done! I completed the confirmed action(s).'
+            : 'Completed with some issues — see the summary below.',
+        actions,
+        pendingActions: [],
+      },
+    });
+  }
+
   if (!message?.trim() && !audioBase64) {
     return NextResponse.json({ error: 'Provide a message or audio clip' }, { status: 400 });
   }
@@ -358,43 +648,70 @@ export const POST = withAuth(async (req, { userId }) => {
   contents.push({ role: 'user', parts: userParts });
 
   const actions: ActionResult[] = [];
-  const systemInstruction = `You are the Better You assistant. Help the user view, create, or update goals and log check-ins using the provided tools. Keep replies concise, warm, and practical. Today is ${today}.`;
+  const pendingActions: PendingAction[] = [];
+  const systemInstruction = `You are the Better You assistant. Help the user view, create, or update goals, add steps, and log check-ins using the provided tools. When the user lists items to accomplish in order (like books to read or milestones), pass them as ordered "steps" in createGoal (or addSteps for an existing goal) using type "one_time" for items completed once and "recurring" for ongoing habits. Keep replies concise, warm, and practical. Today is ${today}.`;
 
   let finalText = '';
-  for (let turn = 0; turn < 3; turn++) {
-    const response = await ai.models.generateContent({
-      model: MODEL,
-      contents,
-      config: {
-        systemInstruction,
-        tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-      },
-    });
-
-    const calls = response.functionCalls;
-    if (!calls || calls.length === 0) {
-      finalText = response.text ?? 'Done.';
-      break;
-    }
-
-    const modelParts: Part[] = calls.map((call) => ({ functionCall: call }));
-    contents.push({ role: 'model', parts: modelParts });
-
-    const responseParts: Part[] = [];
-    for (const call of calls) {
-      const toolName = call.name ?? '';
-      const args = (call.args ?? {}) as Record<string, unknown>;
-      const { output, action } = await executeTool(userId, toolName, args);
-      actions.push(action);
-      responseParts.push({
-        functionResponse: {
-          name: toolName,
-          response: output,
+  try {
+    for (let turn = 0; turn < 3; turn++) {
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents,
+        config: {
+          systemInstruction,
+          tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
         },
       });
-    }
 
-    contents.push({ role: 'user', parts: responseParts });
+      const calls = response.functionCalls;
+      if (!calls || calls.length === 0) {
+        finalText = response.text ?? 'Done.';
+        break;
+      }
+
+      const mutatingCalls = calls.filter((c) => c.name && MUTATING_TOOLS.has(c.name));
+      if (mutatingCalls.length > 0) {
+        for (const call of mutatingCalls) {
+          const toolName = call.name as PendingAction['tool'];
+          const args = (call.args ?? {}) as Record<string, unknown>;
+          pendingActions.push(describePendingAction(toolName, args));
+        }
+        finalText =
+          pendingActions.length === 1
+            ? 'Please review and confirm this action:'
+            : `Please review and confirm these ${pendingActions.length} actions:`;
+        break;
+      }
+
+      const modelContent = response.candidates?.[0]?.content;
+      if (modelContent) {
+        contents.push(modelContent);
+      } else {
+        contents.push({ role: 'model', parts: calls.map((call) => ({ functionCall: call })) });
+      }
+
+      const responseParts: Part[] = [];
+      for (const call of calls) {
+        const toolName = call.name ?? '';
+        const args = (call.args ?? {}) as Record<string, unknown>;
+        const { output, action } = await executeTool(userId, toolName, args);
+        actions.push(action);
+        responseParts.push({
+          functionResponse: {
+            name: toolName,
+            response: output,
+          },
+        });
+      }
+
+      contents.push({ role: 'user', parts: responseParts });
+    }
+  } catch (err) {
+    console.error('[assistant] Gemini error:', err);
+    return NextResponse.json(
+      { error: 'Sorry, the assistant is temporarily unavailable. Please try again in a moment.' },
+      { status: 502 },
+    );
   }
 
   if (!finalText) {
@@ -409,6 +726,7 @@ export const POST = withAuth(async (req, { userId }) => {
       configured: true,
       reply: finalText,
       actions,
+      pendingActions,
     },
   });
 });

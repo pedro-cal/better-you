@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/src/db';
 import { goals, availability, paths, pathTemplates } from '@/src/db/schema';
 import { withAuth } from '@/lib/withAuth';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, notInArray, sql } from 'drizzle-orm';
 import { CreateGoalSchema } from '@better-you/shared';
 import type { LifeDomain } from '@better-you/shared';
 
@@ -34,6 +34,28 @@ export const POST = withAuth(async (req, { userId }) => {
   }
 
   const { domain, title, intent, completionCriteria, journeyId, startDate, targetDate } = parsed.data;
+  const trimmedTitle = title.trim();
+
+  // Prevent duplicate non-archived/non-abandoned goals with the same title & domain
+  const [duplicate] = await db
+    .select()
+    .from(goals)
+    .where(
+      and(
+        eq(goals.userId, userId),
+        eq(goals.domain, domain as LifeDomain),
+        sql`lower(trim(${goals.title})) = ${trimmedTitle.toLowerCase()}`,
+        notInArray(goals.state, ['abandoned', 'archived']),
+      ),
+    )
+    .limit(1);
+
+  if (duplicate) {
+    return NextResponse.json(
+      { error: `A goal named "${duplicate.title}" already exists in ${domain}.` },
+      { status: 409 },
+    );
+  }
 
   // Capacity/overload check
   const [avail] = await db

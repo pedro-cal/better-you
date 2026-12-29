@@ -1,5 +1,12 @@
 import React, { useState, useCallback } from "react";
-import { StyleSheet, ScrollView, View, ActivityIndicator, TouchableOpacity } from "react-native";
+import {
+  StyleSheet,
+  ScrollView,
+  View,
+  ActivityIndicator,
+  TouchableOpacity,
+  RefreshControl,
+} from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,10 +27,16 @@ export default function GoalsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const [activeTab, setActiveTab] = useState("goals");
-  const { data: apiGoals = [], isLoading: goalsLoading, refetch: refetchGoals } = useGoals();
+  const {
+    data: apiGoals = [],
+    isLoading: goalsLoading,
+    isRefetching: goalsRefetching,
+    refetch: refetchGoals,
+  } = useGoals();
   const {
     data: apiJourneys = [],
     isLoading: journeysLoading,
+    isRefetching: journeysRefetching,
     refetch: refetchJourneys,
   } = useJourneys();
 
@@ -70,6 +83,16 @@ export default function GoalsScreen() {
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={goalsRefetching || journeysRefetching}
+            onRefresh={() => {
+              void Promise.all([refetchGoals(), refetchJourneys()]);
+            }}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         <LandscapeHeader quote={mockQuotes.goals.quote} quoteAuthor={mockQuotes.goals.author} />
         <TabSelector tabs={TABS} activeTab={activeTab} onTabChange={setActiveTab} />

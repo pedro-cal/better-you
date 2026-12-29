@@ -10,6 +10,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  RefreshControl,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -76,6 +77,7 @@ export default function GoalEditScreen() {
 
   const [goal, setGoal] = useState<ApiGoal | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -348,6 +350,29 @@ export default function GoalEditScreen() {
     ]);
   };
 
+  const handleRefresh = async () => {
+    if (!id) return;
+    setRefreshing(true);
+    try {
+      const [goalRes, stepsRes] = await Promise.all([
+        apiFetch<ApiGoal>(`/api/goals/${id}`),
+        apiFetch<ApiStep[]>(`/api/goals/${id}/steps`),
+      ]);
+      setGoal(goalRes.data);
+      setTitle(goalRes.data.title);
+      setIntent(goalRes.data.intent ?? "");
+      setCompletionCriteria(goalRes.data.completionCriteria ?? "");
+      setStartDate(goalRes.data.startDate ?? "");
+      setTargetDate(goalRes.data.targetDate ?? "");
+      setIsTimeBound(!!goalRes.data.targetDate);
+      setSelectedState(goalRes.data.state);
+      setSteps(stepsRes.data.map(apiStepToDraft));
+      setDirtyStepIds(new Set());
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const stateOptions = [goal?.state ?? "", ...(VALID_TRANSITIONS[goal?.state ?? ""] ?? [])].filter(
     (v, i, arr) => arr.indexOf(v) === i,
   );
@@ -393,6 +418,14 @@ export default function GoalEditScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={s.scroll}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {/* Status dropdown */}
         <View style={s.statusSection}>

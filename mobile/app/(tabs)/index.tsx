@@ -1,5 +1,12 @@
 import React, { useState } from "react";
-import { StyleSheet, ScrollView, View, ActivityIndicator, Text } from "react-native";
+import {
+  StyleSheet,
+  ScrollView,
+  View,
+  ActivityIndicator,
+  Text,
+  RefreshControl,
+} from "react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { ProgressBar, NextStepCard, TodaySteps } from "@/components/home";
@@ -13,7 +20,7 @@ import type { Step } from "@better-you/shared";
 export default function HomeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { data: todaySteps = [], isLoading } = useCheckins();
+  const { data: todaySteps = [], isLoading, isRefetching, refetch } = useCheckins();
   const { mutate: submitCheckin } = useSubmitCheckin();
   const [focusedStepId, setFocusedStepId] = useState<string | null>(null);
 
@@ -57,6 +64,14 @@ export default function HomeScreen() {
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => void refetch()}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         <LandscapeHeader quote={mockQuotes.home.quote} quoteAuthor={mockQuotes.home.author} />
         {isLoading ? (

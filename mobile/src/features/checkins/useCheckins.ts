@@ -14,7 +14,10 @@ function todayLocalISO() {
 }
 
 function isScheduledToday(step: ApiStep, todayWeekday: string): boolean {
-  if (!step.allowedWeekdays || step.allowedWeekdays.length === 0) return true;
+  if (!step.allowedWeekdays || step.allowedWeekdays.length === 0) {
+    if (step.rotationGroup) return true;
+    return step.type !== "one_time";
+  }
   return step.allowedWeekdays.some((d) => d.toLowerCase() === todayWeekday.toLowerCase());
 }
 

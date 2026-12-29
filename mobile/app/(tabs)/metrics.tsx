@@ -1,5 +1,12 @@
 import React, { useState, useCallback } from "react";
-import { StyleSheet, ScrollView, View, ActivityIndicator, Text } from "react-native";
+import {
+  StyleSheet,
+  ScrollView,
+  View,
+  ActivityIndicator,
+  Text,
+  RefreshControl,
+} from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { DomainCard, DomainIcon } from "@/components/goals/DomainCard";
@@ -36,7 +43,17 @@ export default function MetricsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const [activeTab, setActiveTab] = useState("domains");
+  const [refreshing, setRefreshing] = useState(false);
   const { domainStats, allStats, planning, isLoading, refetch } = useDomainStats();
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch]);
 
   useFocusEffect(
     useCallback(() => {
@@ -66,6 +83,14 @@ export default function MetricsScreen() {
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         <LandscapeHeader quote={mockQuotes.metrics.quote} quoteAuthor={mockQuotes.metrics.author} />
         <TabSelector tabs={TABS} activeTab={activeTab} onTabChange={setActiveTab} />

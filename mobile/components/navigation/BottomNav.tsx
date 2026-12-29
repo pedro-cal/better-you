@@ -1,7 +1,7 @@
 import React from "react";
 import { View, StyleSheet, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useTheme } from "@/src/contexts/ThemeContext";
 
 type NavItem = "metrics" | "goals" | "act" | "social" | "competition";
@@ -52,9 +52,9 @@ export function BottomNav({ activeItem = "act", onItemPress }: BottomNavProps) {
                   },
             ]}
           >
-            <Ionicons
-              name="radio-button-on"
-              size={32}
+            <MaterialCommunityIcons
+              name="bullseye-arrow"
+              size={30}
               color={isActive ? colors.background : iconColor}
             />
           </View>

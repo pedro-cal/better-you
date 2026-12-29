@@ -8,6 +8,7 @@ import {
   StyleSheet,
   TextInput,
   Alert,
+  RefreshControl,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -85,9 +86,14 @@ export default function GoalCheckinsScreen() {
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const { data, isLoading, error } = useGoalCheckins(id ?? "", !!id);
-  const { data: steps = [] } = useQuery({
+  const { data, isLoading, isRefetching, error, refetch } = useGoalCheckins(id ?? "", !!id);
+  const {
+    data: steps = [],
+    isRefetching: stepsRefetching,
+    refetch: refetchSteps,
+  } = useQuery({
     queryKey: ["goals", id, "steps"],
     queryFn: () => apiFetch<ApiStep[]>(`/api/goals/${id}/steps`).then((r) => r.data),
     enabled: !!id,
@@ -183,6 +189,33 @@ export default function GoalCheckinsScreen() {
     saveBackfill(status, false);
   };
 
+  const handleDeleteCheckin = (checkinId: string, stepTitle: string, date: string) => {
+    if (deletingId) return;
+    Alert.alert("Delete check-in?", `Remove "${stepTitle}" on ${date}?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          setDeletingId(checkinId);
+          try {
+            await apiFetch(`/api/checkins/${checkinId}`, { method: "DELETE" });
+            await Promise.all([
+              qc.invalidateQueries({ queryKey: ["goals", id, "checkins"] }),
+              qc.invalidateQueries({ queryKey: ["goals"] }),
+              qc.invalidateQueries({ queryKey: ["today-steps"] }),
+              qc.invalidateQueries({ queryKey: ["domain-stats"] }),
+            ]);
+          } catch (e) {
+            Alert.alert("Could not delete", e instanceof Error ? e.message : "Request failed");
+          } finally {
+            setDeletingId(null);
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <View
       style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}
@@ -220,6 +253,16 @@ export default function GoalCheckinsScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching || stepsRefetching}
+              onRefresh={() => {
+                void Promise.all([refetch(), refetchSteps()]);
+              }}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
         >
           {/* Summary Card */}
           <View
@@ -514,6 +557,14 @@ export default function GoalCheckinsScreen() {
                       </Text>
                     ) : null}
                   </View>
+                  <TouchableOpacity
+                    style={[styles.deleteBtn, { opacity: deletingId === c.id ? 0.4 : 1 }]}
+                    onPress={() => handleDeleteCheckin(c.id, c.stepTitle, c.date)}
+                    disabled={deletingId === c.id}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
+                  </TouchableOpacity>
                 </View>
               );
             })
@@ -621,4 +672,5 @@ const styles = StyleSheet.create({
   itemDate: { ...Typography.body3 },
   statusText: { ...Typography.body3, fontWeight: "600" },
   logText: { ...Typography.body3, marginTop: 2 },
+  deleteBtn: { paddingLeft: Spacing.xs, paddingTop: 2 },
 });

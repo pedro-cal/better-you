@@ -32,17 +32,36 @@ interface ActionItem {
   ok: boolean;
 }
 
+interface PendingAction {
+  tool: "createGoal" | "addSteps" | "updateGoal" | "logCheckin";
+  summary: string;
+  details?: string[];
+  args: Record<string, unknown>;
+}
+
+interface AssistantPayload {
+  message?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "model";
   text: string;
   actions?: ActionItem[];
+  pendingActions?: PendingAction[];
+  pendingStatus?: "pending" | "confirmed" | "cancelled";
+  failed?: boolean;
+  errorText?: string;
+  retryPayload?: AssistantPayload;
 }
 
 interface AssistantApiResponse {
   configured: boolean;
   reply: string;
   actions: ActionItem[];
+  pendingActions?: PendingAction[];
 }
 
 async function uriToBase64(uri: string): Promise<string> {
@@ -91,19 +110,29 @@ export default function AssistantScreen() {
 
   const sendPayload = async (
     displayText: string,
-    payload: { message?: string; audioBase64?: string; audioMimeType?: string },
+    payload: AssistantPayload,
+    retryMessageId?: string,
   ) => {
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      text: displayText,
-    };
+    const targetId = retryMessageId ?? `u-${Date.now()}`;
     const history = messages
-      .filter((m) => m.id !== "welcome")
+      .filter((m) => m.id !== "welcome" && !m.failed && m.id !== targetId)
       .slice(-12)
       .map((m) => ({ role: m.role, text: m.text }));
 
-    setMessages((prev) => [...prev, userMsg]);
+    if (retryMessageId) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === retryMessageId ? { ...m, failed: false, errorText: undefined } : m,
+        ),
+      );
+    } else {
+      const userMsg: ChatMessage = {
+        id: targetId,
+        role: "user",
+        text: displayText,
+      };
+      setMessages((prev) => [...prev, userMsg]);
+    }
     setSending(true);
     scrollToBottom();
 
@@ -122,9 +151,64 @@ export default function AssistantScreen() {
         role: "model",
         text: res.data.reply,
         actions: res.data.actions,
+        pendingActions: res.data.pendingActions,
+        pendingStatus:
+          res.data.pendingActions && res.data.pendingActions.length > 0 ? "pending" : undefined,
       };
-      setMessages((prev) => [...prev, botMsg]);
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === targetId
+            ? { ...m, failed: false, errorText: undefined, retryPayload: undefined }
+            : m,
+        ),
+        botMsg,
+      ]);
 
+      if (res.data.actions?.some((a) => a.ok && a.tool !== "listGoals")) {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["goals"] }),
+          qc.invalidateQueries({ queryKey: ["today-steps"] }),
+          qc.invalidateQueries({ queryKey: ["domain-stats"] }),
+        ]);
+      }
+    } catch (e) {
+      const errorText = e instanceof Error ? e.message : "Failed to send message.";
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === targetId ? { ...m, failed: true, errorText, retryPayload: payload } : m,
+        ),
+      );
+    } finally {
+      setSending(false);
+      scrollToBottom();
+    }
+  };
+
+  const handleRetry = (msg: ChatMessage) => {
+    if (sending || !msg.retryPayload) return;
+    void sendPayload(msg.text, msg.retryPayload, msg.id);
+  };
+
+  const handleConfirmPending = async (msg: ChatMessage) => {
+    if (sending || !msg.pendingActions || msg.pendingActions.length === 0) return;
+    setSending(true);
+    scrollToBottom();
+    try {
+      const res = await apiFetch<AssistantApiResponse>("/api/assistant", {
+        method: "POST",
+        body: JSON.stringify({
+          confirmActions: msg.pendingActions.map((p) => ({ tool: p.tool, args: p.args })),
+        }),
+      });
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === msg.id ? { ...m, pendingStatus: "confirmed" as const } : m)),
+        {
+          id: `c-${Date.now()}`,
+          role: "model",
+          text: res.data.reply,
+          actions: res.data.actions,
+        },
+      ]);
       if (res.data.actions?.some((a) => a.ok && a.tool !== "listGoals")) {
         await Promise.all([
           qc.invalidateQueries({ queryKey: ["goals"] }),
@@ -138,13 +222,21 @@ export default function AssistantScreen() {
         {
           id: `e-${Date.now()}`,
           role: "model",
-          text: e instanceof Error ? `Error: ${e.message}` : "Something went wrong.",
+          text: e instanceof Error ? e.message : "Could not complete action. Please try again.",
         },
       ]);
     } finally {
       setSending(false);
       scrollToBottom();
     }
+  };
+
+  const handleCancelPending = (msg: ChatMessage) => {
+    setMessages((prev) => [
+      ...prev.map((m) => (m.id === msg.id ? { ...m, pendingStatus: "cancelled" as const } : m)),
+      { id: `x-${Date.now()}`, role: "model", text: "Cancelled — nothing was changed." },
+    ]);
+    scrollToBottom();
   };
 
   const handleSendText = async () => {
@@ -242,7 +334,8 @@ export default function AssistantScreen() {
                   isUser ? null : getCardStyle("small"),
                   {
                     backgroundColor: isUser ? colors.primary : colors.cardBackground,
-                    borderColor: isUser ? colors.primary : colors.border,
+                    borderColor: m.failed ? "#E57373" : isUser ? colors.primary : colors.border,
+                    opacity: m.failed ? 0.85 : 1,
                   },
                 ]}
               >
@@ -255,6 +348,100 @@ export default function AssistantScreen() {
                   {m.text}
                 </Text>
               </View>
+
+              {isUser && m.failed && (
+                <View style={styles.errorRow}>
+                  <Ionicons name="alert-circle" size={14} color="#E57373" />
+                  <Text style={styles.errorRowText} numberOfLines={2}>
+                    {m.errorText ?? "Failed to send."}
+                  </Text>
+                  <TouchableOpacity
+                    style={[
+                      styles.retryBtn,
+                      { borderColor: "#E57373", opacity: sending ? 0.5 : 1 },
+                    ]}
+                    onPress={() => handleRetry(m)}
+                    disabled={sending}
+                  >
+                    <Ionicons name="refresh" size={12} color="#E57373" />
+                    <Text style={styles.retryBtnText}>Try again</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {m.pendingActions && m.pendingActions.length > 0 && (
+                <View
+                  style={[
+                    styles.confirmCard,
+                    { backgroundColor: colors.cardBackground, borderColor: colors.border },
+                  ]}
+                >
+                  {m.pendingActions.map((p, i) => (
+                    <View key={`${m.id}-p-${i}`} style={styles.confirmItem}>
+                      <Text style={[styles.confirmSummary, { color: colors.textPrimary }]}>
+                        {p.summary}
+                      </Text>
+                      {p.details && p.details.length > 0 && (
+                        <View style={styles.confirmDetails}>
+                          {p.details.map((d, j) => (
+                            <Text
+                              key={`${m.id}-p-${i}-d-${j}`}
+                              style={[styles.confirmDetailText, { color: colors.textSecondary }]}
+                            >
+                              {d}
+                            </Text>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  ))}
+
+                  {m.pendingStatus === "pending" && (
+                    <View style={styles.confirmBtns}>
+                      <TouchableOpacity
+                        style={[
+                          styles.confirmBtn,
+                          {
+                            borderColor: colors.border,
+                            backgroundColor: colors.cardBackgroundLight,
+                          },
+                        ]}
+                        onPress={() => handleCancelPending(m)}
+                        disabled={sending}
+                      >
+                        <Text style={[styles.confirmBtnText, { color: colors.textSecondary }]}>
+                          Cancel
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[
+                          styles.confirmBtn,
+                          {
+                            borderColor: colors.primary,
+                            backgroundColor: colors.primary,
+                            opacity: sending ? 0.6 : 1,
+                          },
+                        ]}
+                        onPress={() => void handleConfirmPending(m)}
+                        disabled={sending}
+                      >
+                        <Text style={[styles.confirmBtnText, { color: colors.background }]}>
+                          Confirm
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  {m.pendingStatus === "confirmed" && (
+                    <Text style={[styles.confirmStatus, { color: "#7FBF7F" }]}>Confirmed</Text>
+                  )}
+                  {m.pendingStatus === "cancelled" && (
+                    <Text style={[styles.confirmStatus, { color: colors.textTertiary }]}>
+                      Cancelled
+                    </Text>
+                  )}
+                </View>
+              )}
 
               {m.actions && m.actions.length > 0 && (
                 <View style={styles.actionsWrap}>
@@ -415,6 +602,56 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   actionPillText: { fontSize: 11, fontWeight: "600" },
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 6,
+  },
+  errorRowText: {
+    fontSize: 11,
+    color: "#E57373",
+    flexShrink: 1,
+  },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  retryBtnText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#E57373",
+  },
+  confirmCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+  },
+  confirmItem: { gap: 4 },
+  confirmSummary: { fontSize: 13, fontWeight: "600" },
+  confirmDetails: { paddingLeft: 8, gap: 2 },
+  confirmDetailText: { fontSize: 12, lineHeight: 17 },
+  confirmBtns: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 4,
+  },
+  confirmBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  confirmBtnText: { fontSize: 12, fontWeight: "600" },
+  confirmStatus: { fontSize: 11, fontWeight: "600" },
   composer: {
     flexDirection: "row",
     alignItems: "center",
