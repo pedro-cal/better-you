@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  RefreshControl,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +26,7 @@ import {
   useCreatePost,
   useCreateReply,
 } from "@/src/features/community/useCommunity";
+import { ReactionBar } from "@/components/community/ReactionBar";
 import type { LifeDomain } from "@better-you/shared";
 
 const DOMAINS: LifeDomain[] = [
@@ -80,8 +82,17 @@ export default function CommunityScreen() {
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
 
-  const { data: posts = [], isLoading: postsLoading, refetch } = useCommunityPosts(filterType);
-  const { data: signals = [] } = useActivitySignals(1);
+  const {
+    data: posts = [],
+    isLoading: postsLoading,
+    isRefetching: postsRefetching,
+    refetch,
+  } = useCommunityPosts(filterType);
+  const {
+    data: signals = [],
+    isRefetching: signalsRefetching,
+    refetch: refetchSignals,
+  } = useActivitySignals(1);
 
   const filteredPosts = posts.filter((post) => {
     const isMine = !!user?.id && post.userId === user.id;
@@ -149,6 +160,16 @@ export default function CommunityScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scroll, { paddingBottom: 120 }]}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={postsRefetching || signalsRefetching}
+            onRefresh={() => {
+              void Promise.all([refetch(), refetchSignals()]);
+            }}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         <View style={styles.headerBleed}>
           <LandscapeHeader
@@ -485,23 +506,26 @@ export default function CommunityScreen() {
                 {post.body}
               </Text>
 
-              <View style={styles.replyTrigger}>
-                <Ionicons name="chatbubble-outline" size={14} color={colors.textTertiary} />
-                <Text style={[styles.replyTriggerText, { color: colors.textTertiary }]}>
-                  {post.replies.length === 0
-                    ? "Reply"
-                    : `${post.replies.length} ${post.replies.length === 1 ? "reply" : "replies"}`}
-                </Text>
-                {post.domain && (
-                  <Text
-                    style={[
-                      styles.postDomain,
-                      { color: colors.textTertiary, marginTop: 0, marginLeft: 8 },
-                    ]}
-                  >
-                    · {post.domain}
+              <View style={styles.postFooter}>
+                <View style={styles.replyTrigger}>
+                  <Ionicons name="chatbubble-outline" size={14} color={colors.textTertiary} />
+                  <Text style={[styles.replyTriggerText, { color: colors.textTertiary }]}>
+                    {post.replies.length === 0
+                      ? "Reply"
+                      : `${post.replies.length} ${post.replies.length === 1 ? "reply" : "replies"}`}
                   </Text>
-                )}
+                  {post.domain && (
+                    <Text
+                      style={[
+                        styles.postDomain,
+                        { color: colors.textTertiary, marginTop: 0, marginLeft: 8 },
+                      ]}
+                    >
+                      · {post.domain}
+                    </Text>
+                  )}
+                </View>
+                <ReactionBar postId={post.id} reactions={post.reactions} />
               </View>
             </TouchableOpacity>
           ))
@@ -650,6 +674,13 @@ const styles = StyleSheet.create({
     gap: 5,
     marginTop: Spacing.xs,
     alignSelf: "flex-start",
+  },
+  postFooter: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
   },
   replyTriggerText: { fontSize: 12, fontWeight: "500" },
   fab: {

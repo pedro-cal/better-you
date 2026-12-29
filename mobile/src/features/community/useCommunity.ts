@@ -1,6 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/src/lib/apiClient";
-import type { ApiActivitySignal, ApiPost, ApiReply, LifeDomain } from "@better-you/shared";
+import type {
+  ApiActivitySignal,
+  ApiPost,
+  ApiReactionSummary,
+  ApiReply,
+  LifeDomain,
+  ReactionEmoji,
+} from "@better-you/shared";
 
 export interface PostDetailPage {
   post: Omit<ApiPost, "replies">;
@@ -72,6 +79,25 @@ export function useCreateReply() {
       apiFetch<ApiReply>(`/api/posts/${vars.postId}/replies`, {
         method: "POST",
         body: JSON.stringify({ body: vars.body }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["community"] });
+    },
+  });
+}
+
+export function useToggleReaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { postId: string; emoji: ReactionEmoji }) =>
+      apiFetch<{
+        postId: string;
+        emoji: ReactionEmoji;
+        reacted: boolean;
+        reactions: ApiReactionSummary[];
+      }>(`/api/posts/${vars.postId}/reactions`, {
+        method: "POST",
+        body: JSON.stringify({ emoji: vars.emoji }),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["community"] });

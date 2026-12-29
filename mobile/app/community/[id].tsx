@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  RefreshControl,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { Typography, Spacing, getCardStyle } from "@/constants/DesignTokens";
 import { usePostDetail, useCreateReply } from "@/src/features/community/useCommunity";
+import { ReactionBar } from "@/components/community/ReactionBar";
 
 function timeAgo(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -86,6 +88,14 @@ export default function PostDetailScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={detailQuery.isRefetching}
+                onRefresh={() => void detailQuery.refetch()}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+              />
+            }
           >
             {/* Full post */}
             <View
@@ -126,11 +136,16 @@ export default function PostDetailScreen() {
 
               <Text style={[styles.postBody, { color: colors.textPrimary }]}>{post.body}</Text>
 
-              {post.domain && (
-                <Text style={[styles.postDomain, { color: colors.textTertiary }]}>
-                  {post.domain}
-                </Text>
-              )}
+              <View style={styles.detailFooter}>
+                {post.domain ? (
+                  <Text style={[styles.postDomain, { color: colors.textTertiary }]}>
+                    {post.domain}
+                  </Text>
+                ) : (
+                  <View />
+                )}
+                <ReactionBar postId={post.id} reactions={post.reactions} />
+              </View>
             </View>
 
             {/* Replies header */}
@@ -250,6 +265,13 @@ const styles = StyleSheet.create({
   typeBadgeText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
   postBody: { ...Typography.body2, lineHeight: 21, marginTop: 4 },
   postDomain: { fontSize: 11, fontWeight: "600", marginTop: 4 },
+  detailFooter: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
   sectionLabel: { ...Typography.body3, letterSpacing: 0.8, marginBottom: 2 },
   emptyText: { ...Typography.body2, paddingVertical: Spacing.md },
   replyCard: {

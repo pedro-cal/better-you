@@ -251,6 +251,21 @@ export const ApiReplySchema = z.object({
 });
 export type ApiReply = z.infer<typeof ApiReplySchema>;
 
+export const REACTION_EMOJIS = ['👏', '🔥', '💪', '❤️', '🙌'] as const;
+export const ReactionEmojiSchema = z.enum(REACTION_EMOJIS);
+export type ReactionEmoji = z.infer<typeof ReactionEmojiSchema>;
+
+export const ToggleReactionSchema = z.object({
+  emoji: ReactionEmojiSchema,
+});
+
+export const ApiReactionSummarySchema = z.object({
+  emoji: ReactionEmojiSchema,
+  count: z.number().int().nonnegative(),
+  reactedByMe: z.boolean(),
+});
+export type ApiReactionSummary = z.infer<typeof ApiReactionSummarySchema>;
+
 export const ApiPostSchema = z.object({
   id: z.string().uuid(),
   userId: z.string().uuid(),
@@ -261,6 +276,7 @@ export const ApiPostSchema = z.object({
   anonymous: z.boolean(),
   status: PostStatusSchema,
   replies: z.array(ApiReplySchema),
+  reactions: z.array(ApiReactionSummarySchema).optional(),
   createdAt: z.string(),
 });
 export type ApiPost = z.infer<typeof ApiPostSchema>;

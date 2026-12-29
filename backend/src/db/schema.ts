@@ -235,6 +235,22 @@ export const postReplies = pgTable('post_replies', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
+export const postReactions = pgTable(
+  'post_reactions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    postId: uuid('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    emoji: text('emoji').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [unique('post_reactions_post_user_emoji_uniq').on(t.postId, t.userId, t.emoji)],
+);
+
 export const activitySignals = pgTable('activity_signals', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id')

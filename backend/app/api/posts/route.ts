@@ -5,8 +5,9 @@ import type { LifeDomain } from '@better-you/shared';
 import { db } from '@/src/db';
 import { activitySignals, postReplies, posts, users } from '@/src/db/schema';
 import { withAuth } from '@/lib/withAuth';
+import { getReactionsByPostIds } from '@/lib/reactions';
 
-export const GET = withAuth(async (req) => {
+export const GET = withAuth(async (req, { userId }) => {
   const { searchParams } = new URL(req.url);
   const typeFilter = searchParams.get('type');
   const domainFilter = searchParams.get('domain');
@@ -32,15 +33,18 @@ export const GET = withAuth(async (req) => {
   }
 
   const postIds = filtered.map((r) => r.post.id);
-  const replyRows = await db
-    .select({
-      reply: postReplies,
-      authorName: users.name,
-    })
-    .from(postReplies)
-    .innerJoin(users, eq(users.id, postReplies.userId))
-    .where(inArray(postReplies.postId, postIds))
-    .orderBy(postReplies.createdAt);
+  const [replyRows, reactionsByPost] = await Promise.all([
+    db
+      .select({
+        reply: postReplies,
+        authorName: users.name,
+      })
+      .from(postReplies)
+      .innerJoin(users, eq(users.id, postReplies.userId))
+      .where(inArray(postReplies.postId, postIds))
+      .orderBy(postReplies.createdAt),
+    getReactionsByPostIds(postIds, userId),
+  ]);
 
   const repliesByPost = new Map<
     string,
@@ -77,6 +81,7 @@ export const GET = withAuth(async (req) => {
     anonymous: post.anonymous,
     status: post.status,
     replies: repliesByPost.get(post.id) ?? [],
+    reactions: reactionsByPost.get(post.id) ?? [],
     createdAt: post.createdAt.toISOString(),
   }));
 
@@ -127,6 +132,7 @@ export const POST = withAuth(async (req, { userId }) => {
       ...post,
       authorName: post.anonymous ? 'Anonymous' : (user?.name ?? 'Member'),
       replies: [],
+      reactions: [],
       createdAt: post.createdAt.toISOString(),
     };
   });
