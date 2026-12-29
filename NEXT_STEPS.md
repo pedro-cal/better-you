@@ -314,3 +314,47 @@
   - `mobile/app/assistant/index.tsx`: chat messages + text input + mic record/stop button + action summary pills
   - Entry point in `Drawer.tsx` (or floating button)
 - **v1 scope guard**: Keep chat history in client state (no `chat_messages` table yet); degrade gracefully if `GEMINI_API_KEY` is missing
+
+---
+
+## M1 — Expo SDK 54 → 58 Upgrade `[~]`
+**Prerequisites**: none  
+**Scope**: Iteratively upgrade `mobile/` from Expo SDK 54 to latest stable (**SDK 58**, avoiding SDK 59 beta).
+
+### Already Completed (saved on disk)
+- Upgraded iteratively via `npx expo install expo@^<N>.0.0 --fix` through **54 → 55 → 56 → 57 → 58** (`expo ~58.1.5`, `react-native 0.88.2`, `react 19.3.0`, `react-dom 19.3.0`, `expo-router ~58.1.2`, `jest ^30.5.2`, `jest-expo ^58.0.18`, `@types/jest ^30.0.0`, `@types/react ^19.3.4`, `typescript ^6.0.3`).
+- Removed unused `react-native-mmkv` from `mobile/package.json` (had zero imports in `mobile/`).
+- Updated `mobile/app.config.ts`:
+  - Removed `newArchEnabled: true` (removed in SDK 55; New Arch is always on).
+  - Removed `android.edgeToEdgeEnabled: true` (removed in SDK 55; edge-to-edge is always on).
+  - Added required plugins: `"expo-localization"` (SDK 55), `"expo-splash-screen"` (SDK 56), `"expo-status-bar"` (SDK 57).
+- Updated `mobile/components/Themed.tsx`: narrowed `useColorScheme()` to `"light" | "dark"` (`ColorSchemeName` now includes `"unspecified"`).
+- Note: Unrelated pre-existing uncommitted changes on `master` (in `(tabs)`, `community`, `useAuth`, and `backend/app/api/posts/[id]/route.ts`) were left untouched.
+
+### Automated Verification Status (SDK 58)
+- **`expo-doctor`**: **20/20 checks passed** (no issues detected).
+- **`pnpm --filter @better-you/mobile lint`**: **passed** (`0 errors, 2 pre-existing warnings`: `react-hooks/exhaustive-deps` in `app/_layout.tsx:82` and `components/navigation/Drawer.tsx:62`).
+- **`pnpm --filter @better-you/mobile typecheck`**: all SDK 58 / RN 0.88 / TS 6.0 errors resolved; only **1 pre-existing unrelated error** remains in `components/goals/GoalCard.tsx:56` (`Property 'ratingDots' does not exist`).
+
+### Completed Fixes (after SDK 58 bump)
+- Added `@expo/dom-webview@~58.0.2` (resolved `expo-doctor` override mismatch with `55.0.6`).
+- Migrated `mobile/app/assistant/index.tsx` from `expo-av` → `expo-audio` (`useAudioRecorder`, `useAudioRecorderState`, `RecordingPresets.HIGH_QUALITY`, `setAudioModeAsync`, `requestRecordingPermissionsAsync`), removed `expo-av`, installed `expo-audio@~58.0.12` and its required peer `expo-asset@~58.0.21`.
+- Updated `mobile/app.config.ts`: moved top-level `splash` into `["expo-splash-screen", { ... }]` plugin tuple, added `["expo-audio", { microphonePermission: ... }]` and `"expo-asset"` plugins.
+- Fixed RN 0.88 / TS 6.0 type errors:
+  - `mobile/app/assistant/index.tsx`: `useRef<React.ComponentRef<typeof ScrollView>>(null)`
+  - `mobile/components/navigation/Drawer.tsx`: `StyleSheet.absoluteFillObject` → `StyleSheet.absoluteFill`
+  - `mobile/components/Themed.tsx`: `DefaultText["props"]` / `DefaultView["props"]` → `TextProps` / `ViewProps` from `react-native`
+  - `mobile/tsconfig.json`: added `"types": ["jest"]`
+
+### Remaining Work (manual / optional)
+1. **Device / runtime verification (requires device, emulator, or EAS Build)**
+   - Cannot run Xcode / iOS Simulator on Windows; verify on device/emulator or EAS Build:
+     - Audio recording & playback in Assistant (`expo-audio`) — test mic permission prompt, record, stop, and send
+     - Push notifications (`mobile/src/lib/notifications.ts`)
+     - Splash screen & dark/light theme
+     - Navigation flows (`expo-router 58`, async routes enabled by default)
+     - Android release build (R8 enabled by default in SDK 58)
+2. **Pre-existing / optional cleanup (unrelated to Expo upgrade)**
+   - `mobile/components/goals/GoalCard.tsx:56` — `Property 'ratingDots' does not exist`.
+   - `mobile/package.json` `transformIgnorePatterns` — fails on pnpm `.pnpm/` paths under Jest.
+   - Non-blocking pnpm peer warnings (`@testing-library/react-native` v13 vs `>=14`, `react-test-renderer` 19.0 vs React 19.3, TS 6.0 vs `@typescript-eslint`/i18next/ts-jest, deprecated `@testing-library/jest-native`, `@react-native/eslint-config` expecting ESLint 8).

@@ -12,6 +12,7 @@
     "skipLibCheck": true,
     "target": "esnext",
     "strict": true,
+    "types": ["jest"],
     "paths": {
       "@/*": ["./*"],
       "@better-you/shared": ["../shared/src"]

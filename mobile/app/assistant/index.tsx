@@ -15,7 +15,13 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
-import { Audio } from "expo-av";
+import {
+  useAudioRecorder,
+  useAudioRecorderState,
+  RecordingPresets,
+  setAudioModeAsync,
+  requestRecordingPermissionsAsync,
+} from "expo-audio";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { Typography, Spacing, getCardStyle } from "@/constants/DesignTokens";
 import { apiFetch } from "@/src/lib/apiClient";
@@ -63,7 +69,10 @@ export default function AssistantScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(audioRecorder);
+  const isRecording = recorderState.isRecording;
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -74,7 +83,6 @@ export default function AssistantScreen() {
   ]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [notConfigured, setNotConfigured] = useState(false);
 
   const scrollToBottom = () => {
@@ -149,12 +157,11 @@ export default function AssistantScreen() {
   const toggleRecording = async () => {
     if (sending) return;
 
-    if (recording) {
+    if (isRecording) {
       try {
-        await recording.stopAndUnloadAsync();
-        const uri = recording.getURI();
-        setRecording(null);
-        await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+        await audioRecorder.stop();
+        const uri = audioRecorder.uri;
+        await setAudioModeAsync({ allowsRecording: false });
         if (!uri) return;
         const audioBase64 = await uriToBase64(uri);
         await sendPayload("🎤 Voice message", {
@@ -162,14 +169,13 @@ export default function AssistantScreen() {
           audioMimeType: Platform.OS === "ios" ? "audio/m4a" : "audio/mp4",
         });
       } catch (e) {
-        setRecording(null);
         Alert.alert("Voice error", e instanceof Error ? e.message : "Could not process audio");
       }
       return;
     }
 
     try {
-      const permission = await Audio.requestPermissionsAsync();
+      const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) {
         Alert.alert(
           "Microphone access needed",
@@ -177,14 +183,12 @@ export default function AssistantScreen() {
         );
         return;
       }
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
       });
-      const { recording: nextRec } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY,
-      );
-      setRecording(nextRec);
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
     } catch (e) {
       Alert.alert("Mic unavailable", e instanceof Error ? e.message : "Could not start recording");
     }
@@ -312,17 +316,17 @@ export default function AssistantScreen() {
           style={[
             styles.iconBtn,
             {
-              backgroundColor: recording ? "#E57373" : colors.cardBackgroundLight,
-              borderColor: recording ? "#E57373" : colors.border,
+              backgroundColor: isRecording ? "#E57373" : colors.cardBackgroundLight,
+              borderColor: isRecording ? "#E57373" : colors.border,
             },
           ]}
           onPress={toggleRecording}
           disabled={sending}
         >
           <Ionicons
-            name={recording ? "stop" : "mic-outline"}
+            name={isRecording ? "stop" : "mic-outline"}
             size={20}
-            color={recording ? "#fff" : colors.textPrimary}
+            color={isRecording ? "#fff" : colors.textPrimary}
           />
         </TouchableOpacity>
 
@@ -335,11 +339,11 @@ export default function AssistantScreen() {
               color: colors.textPrimary,
             },
           ]}
-          placeholder={recording ? "Recording... tap stop to send" : "Message assistant..."}
+          placeholder={isRecording ? "Recording... tap stop to send" : "Message assistant..."}
           placeholderTextColor={colors.textTertiary}
           value={input}
           onChangeText={setInput}
-          editable={!recording && !sending}
+          editable={!isRecording && !sending}
           onSubmitEditing={handleSendText}
           returnKeyType="send"
         />
@@ -353,7 +357,7 @@ export default function AssistantScreen() {
             },
           ]}
           onPress={handleSendText}
-          disabled={!input.trim() || sending || !!recording}
+          disabled={!input.trim() || sending || isRecording}
         >
           <Ionicons
             name="send"
