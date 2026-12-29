@@ -6,10 +6,11 @@ import { StepCard } from "./StepCard";
 
 interface TodayStepsProps {
   steps: Step[];
+  selectedStepId?: string;
   onStepPress?: (step: Step) => void;
 }
 
-export function TodaySteps({ steps, onStepPress }: TodayStepsProps) {
+export function TodaySteps({ steps, selectedStepId, onStepPress }: TodayStepsProps) {
   const { colors } = useTheme();
 
   return (
@@ -17,7 +18,12 @@ export function TodaySteps({ steps, onStepPress }: TodayStepsProps) {
       <Text style={[styles.heading, { color: colors.textSecondary }]}>TODAY'S STEPS</Text>
       <View style={styles.stepsList}>
         {steps.map((step) => (
-          <StepCard key={step.id} step={step} onPress={() => onStepPress?.(step)} />
+          <StepCard
+            key={step.id}
+            step={step}
+            isSelected={step.id === selectedStepId}
+            onPress={() => onStepPress?.(step)}
+          />
         ))}
       </View>
     </View>

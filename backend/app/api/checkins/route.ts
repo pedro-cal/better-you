@@ -17,7 +17,7 @@ export const POST = withAuth(async (req, { userId }) => {
 
   // Verify ownership: step → path → goal → user
   const [owned] = await db
-    .select({ stepId: steps.id, domain: goals.domain })
+    .select({ stepId: steps.id, type: steps.type, domain: goals.domain })
     .from(steps)
     .innerJoin(paths, eq(paths.id, steps.pathId))
     .innerJoin(goals, and(eq(goals.id, paths.goalId), eq(goals.userId, userId)))
@@ -37,6 +37,19 @@ export const POST = withAuth(async (req, { userId }) => {
 
   if (existing.length > 0) {
     return NextResponse.json({ data: existing[0] }, { status: 200 });
+  }
+
+  // One-time steps can only be marked done once across all dates (idempotent)
+  if (owned.type === 'one_time' && status === 'done') {
+    const [alreadyDone] = await db
+      .select()
+      .from(checkins)
+      .where(and(eq(checkins.stepId, stepId), eq(checkins.status, 'done')))
+      .limit(1);
+
+    if (alreadyDone) {
+      return NextResponse.json({ data: alreadyDone }, { status: 200 });
+    }
   }
 
   const [created] = await db

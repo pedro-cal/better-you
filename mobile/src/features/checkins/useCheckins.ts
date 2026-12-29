@@ -97,10 +97,20 @@ export function useCheckins() {
         apiFetch<ApiCheckin[]>(`/api/checkins`).then((r) => r.data),
       ]);
 
+      const checkinsByStepId = new Map(checkinsResult.map((c) => [c.stepId, c]));
+      const completedPriorDayStepIds = new Set(
+        allCheckinsResult
+          .filter((c) => c.status === "done" && c.date !== today)
+          .map((c) => c.stepId),
+      );
       const scheduledSteps = stepsPerGoal
         .flat()
-        .filter((step) => isScheduledToday(step, todayWeekday));
-      const checkinsByStepId = new Map(checkinsResult.map((c) => [c.stepId, c]));
+        .filter((step) => isScheduledToday(step, todayWeekday))
+        .filter((step) => {
+          if (step.type !== "one_time") return true;
+          if (checkinsByStepId.has(step.id)) return true;
+          return !completedPriorDayStepIds.has(step.id);
+        });
       const visibleSteps = filterRotationSteps(scheduledSteps, allCheckinsResult, checkinsByStepId);
 
       return visibleSteps.map((step): Step => {

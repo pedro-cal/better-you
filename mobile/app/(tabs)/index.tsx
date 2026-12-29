@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { StyleSheet, ScrollView, View, ActivityIndicator, Text } from "react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/src/contexts/ThemeContext";
@@ -15,18 +15,22 @@ export default function HomeScreen() {
   const { colors } = useTheme();
   const { data: todaySteps = [], isLoading } = useCheckins();
   const { mutate: submitCheckin } = useSubmitCheckin();
+  const [focusedStepId, setFocusedStepId] = useState<string | null>(null);
 
   const completed = todaySteps.filter((s) => s.status === "DONE" || s.status === "SKIPPED").length;
   const total = todaySteps.length;
-  const nextStep = todaySteps.find((s) => s.status === "TODO" || s.status === "IN_PROGRESS");
+  const nextStep =
+    (focusedStepId ? todaySteps.find((s) => s.id === focusedStepId) : undefined) ??
+    todaySteps.find((s) => s.status === "TODO" || s.status === "IN_PROGRESS");
 
   const handleStepAction = (action: string) => {
     if (!nextStep) return;
     submitCheckin({ stepId: nextStep.id, status: action === "skip" ? "skipped" : "done" });
+    setFocusedStepId(null);
   };
 
   const handleStepPress = (step: Step) => {
-    console.log(`Step pressed: ${step.title}`);
+    setFocusedStepId(step.id);
   };
 
   const handleNavPress = (item: string) => {
@@ -38,6 +42,9 @@ export default function HomeScreen() {
         break;
       case "metrics":
         router.push("/(tabs)/metrics");
+        break;
+      case "social":
+        router.push("/community" as never);
         break;
       default:
         console.log(`Navigation to ${item} not yet implemented`);
@@ -77,7 +84,11 @@ export default function HomeScreen() {
                 </Text>
               </View>
             )}
-            <TodaySteps steps={todaySteps} onStepPress={handleStepPress} />
+            <TodaySteps
+              steps={todaySteps}
+              selectedStepId={nextStep?.id}
+              onStepPress={handleStepPress}
+            />
           </>
         )}
       </ScrollView>

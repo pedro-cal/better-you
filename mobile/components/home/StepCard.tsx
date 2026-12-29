@@ -6,10 +6,11 @@ import { getCardStyle, Spacing } from "@/constants/DesignTokens";
 
 interface StepCardProps {
   step: Step;
+  isSelected?: boolean;
   onPress?: () => void;
 }
 
-export function StepCard({ step, onPress }: StepCardProps) {
+export function StepCard({ step, isSelected = false, onPress }: StepCardProps) {
   const { colors } = useTheme();
 
   const renderStatusIndicator = () => {
@@ -57,7 +58,7 @@ export function StepCard({ step, onPress }: StepCardProps) {
         {
           backgroundColor: colors.cardBackground,
           shadowColor: colors.shadowColor,
-          borderColor: colors.cardBorderHighlight,
+          borderColor: isSelected ? colors.primary : colors.cardBorderHighlight,
         },
       ]}
       onPress={onPress}
