@@ -15,7 +15,10 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/src/contexts/ThemeContext";
+import { useAuth } from "@/src/features/auth/useAuth";
 import { Typography, Spacing, getCardStyle } from "@/constants/DesignTokens";
+import { BottomNav } from "@/components/navigation";
+import { LandscapeHeader } from "@/components/LandscapeHeader";
 import {
   useCommunityPosts,
   useActivitySignals,
@@ -46,12 +49,28 @@ function timeAgo(iso: string): string {
 
 export default function CommunityScreen() {
   const { colors } = useTheme();
+  const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [filterType, setFilterType] = useState<"BOOST_REQUEST" | "PROGRESS_SHARE" | undefined>(
     undefined,
   );
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [showMine, setShowMine] = useState(true);
+  const [showOthers, setShowOthers] = useState(true);
+  const [showReplied, setShowReplied] = useState(true);
+  const [showUnreplied, setShowUnreplied] = useState(true);
+
+  const allChecked = showMine && showOthers && showReplied && showUnreplied;
+
+  const toggleAll = () => {
+    const next = !allChecked;
+    setShowMine(next);
+    setShowOthers(next);
+    setShowReplied(next);
+    setShowUnreplied(next);
+  };
   const [composerOpen, setComposerOpen] = useState(false);
   const [postType, setPostType] = useState<"BOOST_REQUEST" | "PROGRESS_SHARE">("BOOST_REQUEST");
   const [postDomain, setPostDomain] = useState<LifeDomain>("BODY");
@@ -62,7 +81,15 @@ export default function CommunityScreen() {
   const [replyText, setReplyText] = useState("");
 
   const { data: posts = [], isLoading: postsLoading, refetch } = useCommunityPosts(filterType);
-  const { data: signals = [] } = useActivitySignals(10);
+  const { data: signals = [] } = useActivitySignals(1);
+
+  const filteredPosts = posts.filter((post) => {
+    const isMine = !!user?.id && post.userId === user.id;
+    const hasReplies = post.replies.length > 0;
+    const authorMatch = (showMine && isMine) || (showOthers && !isMine);
+    const replyMatch = (showReplied && hasReplies) || (showUnreplied && !hasReplies);
+    return authorMatch && replyMatch;
+  });
   const createPost = useCreatePost();
   const createReply = useCreateReply();
 
@@ -95,64 +122,61 @@ export default function CommunityScreen() {
     }
   };
 
+  const handleNavPress = (item: string) => {
+    switch (item) {
+      case "act":
+        router.push("/(tabs)");
+        break;
+      case "goals":
+        router.push("/(tabs)/goals");
+        break;
+      case "metrics":
+        router.push("/(tabs)/metrics");
+        break;
+      case "social":
+        break;
+      default:
+        console.log(`Navigation to ${item} not yet implemented`);
+    }
+  };
+
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}
+      style={[styles.container, { backgroundColor: colors.background }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Community</Text>
-        <TouchableOpacity
-          onPress={() => setComposerOpen((o) => !o)}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons
-            name={composerOpen ? "close" : "add-circle-outline"}
-            size={24}
-            color={colors.primary}
-          />
-        </TouchableOpacity>
-      </View>
-
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: 120 }]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Ambient signals */}
-        {signals.length > 0 && (
+        <View style={styles.headerBleed}>
+          <LandscapeHeader
+            quote="We are better together than we are alone."
+            quoteAuthor="Better You"
+          />
+        </View>
+        {/* Ambient signal (latest only, refetched every 60s) */}
+        {signals[0] && (
           <View style={styles.signalsSection}>
             <Text style={[styles.sectionLabel, { color: colors.textTertiary }]}>LIVE PRESENCE</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.signalsRow}
+            <View
+              style={[
+                styles.signalChip,
+                { backgroundColor: colors.cardBackground, borderColor: colors.border },
+              ]}
             >
-              {signals.map((sig) => (
-                <View
-                  key={sig.id}
-                  style={[
-                    styles.signalChip,
-                    { backgroundColor: colors.cardBackground, borderColor: colors.border },
-                  ]}
-                >
-                  <View style={[styles.signalDot, { backgroundColor: colors.primary }]} />
-                  <Text style={[styles.signalText, { color: colors.textSecondary }]}>
-                    {sig.summary}
-                  </Text>
-                  <Text style={[styles.signalTime, { color: colors.textTertiary }]}>
-                    {timeAgo(sig.createdAt)}
-                  </Text>
-                </View>
-              ))}
-            </ScrollView>
+              <View style={[styles.signalDot, { backgroundColor: colors.primary }]} />
+              <Text
+                style={[styles.signalText, { color: colors.textSecondary, flex: 1 }]}
+                numberOfLines={1}
+              >
+                {signals[0].summary}
+              </Text>
+              <Text style={[styles.signalTime, { color: colors.textTertiary }]}>
+                {timeAgo(signals[0].createdAt)}
+              </Text>
+            </View>
           </View>
         )}
 
@@ -287,7 +311,7 @@ export default function CommunityScreen() {
           </View>
         )}
 
-        {/* Filter pills */}
+        {/* Filter pills + advanced filter toggle */}
         <View style={styles.filterRow}>
           {[
             { id: undefined, label: "All" },
@@ -318,12 +342,84 @@ export default function CommunityScreen() {
               </TouchableOpacity>
             );
           })}
+          <View style={{ flex: 1 }} />
+          <TouchableOpacity
+            style={[
+              styles.filterIconBtn,
+              {
+                backgroundColor:
+                  filterMenuOpen || !allChecked ? `${colors.primary}22` : colors.cardBackground,
+                borderColor: filterMenuOpen || !allChecked ? colors.primary : colors.border,
+              },
+            ]}
+            onPress={() => setFilterMenuOpen((o) => !o)}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Ionicons
+              name="options-outline"
+              size={18}
+              color={filterMenuOpen || !allChecked ? colors.primary : colors.textSecondary}
+            />
+          </TouchableOpacity>
         </View>
+
+        {filterMenuOpen && (
+          <View
+            style={[
+              styles.filterPanel,
+              getCardStyle("medium"),
+              { backgroundColor: colors.cardBackground, borderColor: colors.cardBorderHighlight },
+            ]}
+          >
+            {[
+              { label: "All", checked: allChecked, onPress: toggleAll },
+              { label: "My posts", checked: showMine, onPress: () => setShowMine((v) => !v) },
+              {
+                label: "Others' posts",
+                checked: showOthers,
+                onPress: () => setShowOthers((v) => !v),
+              },
+              {
+                label: "Replied",
+                checked: showReplied,
+                onPress: () => setShowReplied((v) => !v),
+              },
+              {
+                label: "Unreplied",
+                checked: showUnreplied,
+                onPress: () => setShowUnreplied((v) => !v),
+              },
+            ].map((opt, idx) => (
+              <TouchableOpacity
+                key={opt.label}
+                style={[
+                  styles.filterOption,
+                  idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                ]}
+                onPress={opt.onPress}
+              >
+                <Ionicons
+                  name={opt.checked ? "checkbox" : "square-outline"}
+                  size={18}
+                  color={opt.checked ? colors.primary : colors.textTertiary}
+                />
+                <Text
+                  style={[
+                    styles.filterOptionText,
+                    { color: opt.checked ? colors.textPrimary : colors.textSecondary },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
         {/* Posts list */}
         {postsLoading ? (
           <ActivityIndicator style={styles.loader} color={colors.primary} />
-        ) : posts.length === 0 ? (
+        ) : filteredPosts.length === 0 ? (
           <View
             style={[
               styles.emptyCard,
@@ -332,16 +428,22 @@ export default function CommunityScreen() {
           >
             <Ionicons name="people-outline" size={28} color={colors.textTertiary} />
             <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-              No posts yet. Tap + to request a boost or share a win.
+              {posts.length === 0
+                ? "No posts yet. Tap + to request a boost or share a win."
+                : "No posts match your current filters."}
             </Text>
             <TouchableOpacity onPress={() => refetch()}>
               <Text style={[styles.retryText, { color: colors.primary }]}>Refresh</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          posts.map((post) => (
-            <View
+          filteredPosts.map((post) => (
+            <TouchableOpacity
               key={post.id}
+              activeOpacity={0.8}
+              onPress={() =>
+                router.push({ pathname: "/community/[id]" as never, params: { id: post.id } })
+              }
               style={[
                 styles.postCard,
                 getCardStyle("medium"),
@@ -379,68 +481,41 @@ export default function CommunityScreen() {
                 </View>
               </View>
 
-              <Text style={[styles.postBody, { color: colors.textPrimary }]}>{post.body}</Text>
+              <Text style={[styles.postBody, { color: colors.textPrimary }]} numberOfLines={3}>
+                {post.body}
+              </Text>
 
-              {post.domain && (
-                <Text style={[styles.postDomain, { color: colors.textTertiary }]}>
-                  {post.domain}
+              <View style={styles.replyTrigger}>
+                <Ionicons name="chatbubble-outline" size={14} color={colors.textTertiary} />
+                <Text style={[styles.replyTriggerText, { color: colors.textTertiary }]}>
+                  {post.replies.length === 0
+                    ? "Reply"
+                    : `${post.replies.length} ${post.replies.length === 1 ? "reply" : "replies"}`}
                 </Text>
-              )}
-
-              {post.replies.length > 0 && (
-                <View style={[styles.repliesWrap, { borderTopColor: colors.border }]}>
-                  {post.replies.map((r) => (
-                    <View key={r.id} style={styles.replyItem}>
-                      <Text style={[styles.replyAuthor, { color: colors.textSecondary }]}>
-                        {r.authorName} · {timeAgo(r.createdAt)}
-                      </Text>
-                      <Text style={[styles.replyBody, { color: colors.textPrimary }]}>
-                        {r.body}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {replyingToId === post.id ? (
-                <View style={styles.replyBox}>
-                  <TextInput
+                {post.domain && (
+                  <Text
                     style={[
-                      styles.replyInput,
-                      {
-                        backgroundColor: colors.cardBackgroundLight,
-                        borderColor: colors.border,
-                        color: colors.textPrimary,
-                      },
+                      styles.postDomain,
+                      { color: colors.textTertiary, marginTop: 0, marginLeft: 8 },
                     ]}
-                    placeholder="Write an encouraging reply..."
-                    placeholderTextColor={colors.textTertiary}
-                    value={replyText}
-                    onChangeText={setReplyText}
-                  />
-                  <TouchableOpacity
-                    style={[styles.replySendBtn, { backgroundColor: colors.primary }]}
-                    onPress={() => handleSubmitReply(post.id)}
-                    disabled={createReply.isPending}
                   >
-                    <Ionicons name="send" size={16} color={colors.background} />
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.replyTrigger}
-                  onPress={() => setReplyingToId(post.id)}
-                >
-                  <Ionicons name="chatbubble-outline" size={14} color={colors.textTertiary} />
-                  <Text style={[styles.replyTriggerText, { color: colors.textTertiary }]}>
-                    Reply
+                    · {post.domain}
                   </Text>
-                </TouchableOpacity>
-              )}
-            </View>
+                )}
+              </View>
+            </TouchableOpacity>
           ))
         )}
       </ScrollView>
+
+      <TouchableOpacity
+        style={[styles.fab, { backgroundColor: colors.primary, bottom: 88 }]}
+        onPress={() => setComposerOpen((o) => !o)}
+        activeOpacity={0.85}
+      >
+        <Ionicons name={composerOpen ? "close" : "add"} size={26} color={colors.background} />
+      </TouchableOpacity>
+      <BottomNav activeItem="social" onItemPress={handleNavPress} />
     </KeyboardAvoidingView>
   );
 }
@@ -455,6 +530,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.lg,
   },
   headerTitle: { ...Typography.title3 },
+  headerBleed: { marginHorizontal: -Spacing.xxl, marginBottom: Spacing.xs },
   scroll: { paddingHorizontal: Spacing.xxl, gap: Spacing.md },
   sectionLabel: { ...Typography.body3, letterSpacing: 0.8, marginBottom: Spacing.xs },
   signalsSection: { marginBottom: Spacing.xs },
@@ -504,7 +580,7 @@ const styles = StyleSheet.create({
   anonText: { fontSize: 13 },
   postBtn: { borderRadius: 8, paddingHorizontal: 18, paddingVertical: 8 },
   postBtnText: { fontSize: 13, fontWeight: "600" },
-  filterRow: { flexDirection: "row", gap: Spacing.xs },
+  filterRow: { flexDirection: "row", alignItems: "center", gap: Spacing.xs },
   filterChip: {
     borderWidth: 1,
     borderRadius: 8,
@@ -512,6 +588,24 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   filterText: { fontSize: 13, fontWeight: "500" },
+  filterIconBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  filterPanel: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 4,
+  },
+  filterOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    paddingVertical: 10,
+  },
+  filterOptionText: { fontSize: 14 },
   loader: { marginTop: 32 },
   emptyCard: {
     borderWidth: 1,
@@ -558,4 +652,18 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
   },
   replyTriggerText: { fontSize: 12, fontWeight: "500" },
+  fab: {
+    position: "absolute",
+    right: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 6,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    zIndex: 10,
+  },
 });

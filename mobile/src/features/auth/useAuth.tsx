@@ -25,8 +25,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoadingToken, setIsLoadingToken] = useState(true);
 
   useEffect(() => {
-    tokenStorage.get().then((stored) => {
+    tokenStorage.get().then(async (stored) => {
       setToken(stored);
+      if (stored) {
+        try {
+          const res = await apiFetch<AuthUser>("/api/me");
+          setUser({ id: res.data.id, email: res.data.email, name: res.data.name });
+        } catch {
+          // leave user null if token expired or offline
+        }
+      }
       setIsLoadingToken(false);
     });
   }, []);

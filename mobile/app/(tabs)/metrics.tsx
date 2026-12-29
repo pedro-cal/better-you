@@ -52,6 +52,9 @@ export default function MetricsScreen() {
       case "goals":
         router.push("/(tabs)/goals");
         break;
+      case "social":
+        router.push("/community" as never);
+        break;
       default:
         console.log(`Navigation to ${item} not yet implemented`);
     }
