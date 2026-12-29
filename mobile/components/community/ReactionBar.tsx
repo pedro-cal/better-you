@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { REACTION_EMOJIS, type ApiReactionSummary, type ReactionEmoji } from "@better-you/shared";
+import EmojiPicker, { type EmojiType } from "rn-emoji-keyboard";
+import { REACTION_EMOJIS, type ApiReactionSummary } from "@better-you/shared";
 import { useTheme } from "@/src/contexts/ThemeContext";
 import { useToggleReaction } from "@/src/features/community/useCommunity";
 
@@ -13,12 +14,18 @@ interface ReactionBarProps {
 export function ReactionBar({ postId, reactions = [] }: ReactionBarProps) {
   const { colors } = useTheme();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [fullPickerOpen, setFullPickerOpen] = useState(false);
   const toggleReaction = useToggleReaction();
 
-  const handleToggle = (emoji: ReactionEmoji) => {
+  const handleToggle = (emoji: string) => {
     setPickerOpen(false);
+    setFullPickerOpen(false);
     if (toggleReaction.isPending) return;
     toggleReaction.mutate({ postId, emoji });
+  };
+
+  const handleEmojiPick = (emojiObject: EmojiType) => {
+    handleToggle(emojiObject.emoji);
   };
 
   return (
@@ -43,6 +50,20 @@ export function ReactionBar({ postId, reactions = [] }: ReactionBarProps) {
               </TouchableOpacity>
             );
           })}
+
+          <TouchableOpacity
+            style={[
+              styles.moreBtn,
+              { backgroundColor: colors.cardBackground, borderColor: colors.border },
+            ]}
+            onPress={() => {
+              setPickerOpen(false);
+              setFullPickerOpen(true);
+            }}
+            hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+          >
+            <Ionicons name="add" size={16} color={colors.textSecondary} />
+          </TouchableOpacity>
         </View>
       )}
 
@@ -90,6 +111,33 @@ export function ReactionBar({ postId, reactions = [] }: ReactionBarProps) {
           />
         </TouchableOpacity>
       </View>
+
+      <EmojiPicker
+        open={fullPickerOpen}
+        onClose={() => setFullPickerOpen(false)}
+        onEmojiSelected={handleEmojiPick}
+        enableSearchBar
+        enableRecentlyUsed
+        theme={{
+          backdrop: "rgba(0,0,0,0.5)",
+          knob: colors.border,
+          container: colors.cardBackground,
+          header: colors.textPrimary,
+          skinTonesContainer: colors.cardBackgroundLight,
+          category: {
+            icon: colors.textSecondary,
+            iconActive: colors.primary,
+            container: colors.cardBackground,
+            containerActive: `${colors.primary}22`,
+          },
+          search: {
+            text: colors.textPrimary,
+            placeholder: colors.textTertiary,
+            icon: colors.textSecondary,
+            background: colors.cardBackgroundLight,
+          },
+        }}
+      />
     </View>
   );
 }
@@ -114,6 +162,15 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   pickerEmoji: { fontSize: 16 },
+  moreBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 2,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

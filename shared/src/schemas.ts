@@ -252,8 +252,8 @@ export const ApiReplySchema = z.object({
 export type ApiReply = z.infer<typeof ApiReplySchema>;
 
 export const REACTION_EMOJIS = ['👏', '🔥', '💪', '❤️', '🙌'] as const;
-export const ReactionEmojiSchema = z.enum(REACTION_EMOJIS);
-export type ReactionEmoji = z.infer<typeof ReactionEmojiSchema>;
+export const ReactionEmojiSchema = z.string().trim().min(1).max(16);
+export type ReactionEmoji = string;
 
 export const ToggleReactionSchema = z.object({
   emoji: ReactionEmojiSchema,
